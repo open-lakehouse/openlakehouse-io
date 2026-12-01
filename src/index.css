@@ -472,6 +472,9 @@
 .smx-feat { @apply sticky left-0 z-10 bg-card p-2 text-left align-top font-normal; min-width: 9rem; max-width: 9rem; }
 @media (min-width: 768px) { .smx-feat { min-width: 16rem; max-width: 16rem; } }
 .smx-feat b { @apply block text-[0.8rem] font-medium leading-snug text-foreground; }
+/* The feature name is a button that opens the feature-only detail; it reads as
+   the title, with a pointer and hover underline to show it is clickable. */
+.smx-feat-name { @apply block cursor-pointer text-left text-[0.8rem] font-medium leading-snug text-foreground outline-none hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring; }
 .smx-feat small { @apply block text-[0.7rem] text-muted-foreground; }
 /* Inline teaser under the feature name: smaller than the title, clamped to at
    most two lines with an ellipsis. The full text stays in the hover card. */
