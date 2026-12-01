@@ -35,7 +35,14 @@ import {
 
 const VENDOR_ROWS = vendorRows(SHOWN_PLATFORMS);
 
-/** Platforms offered in the picker, grouped by vendor, each in SHOWN order. */
+/** Alphabetical by vendor, then by platform name, so the panel and the matrix
+ *  columns share one order. Apache is not in this set; it stays pinned first. */
+const byVendorPlatform = (a: Platform, b: Platform) =>
+  a.vendor.localeCompare(b.vendor, undefined, { sensitivity: "base" }) ||
+  a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+
+/** Platforms offered in the picker, grouped by vendor. Vendors are listed
+ *  alphabetically, and the platforms within each vendor alphabetically too. */
 const PLATFORMS_BY_VENDOR: { vendor: string; items: Platform[] }[] = (() => {
   const groups: { vendor: string; items: Platform[] }[] = [];
   for (const p of SHOWN_PLATFORMS) {
@@ -43,6 +50,8 @@ const PLATFORMS_BY_VENDOR: { vendor: string; items: Platform[] }[] = (() => {
     if (g) g.items.push(p);
     else groups.push({ vendor: p.vendor, items: [p] });
   }
+  groups.sort((a, b) => a.vendor.localeCompare(b.vendor, undefined, { sensitivity: "base" }));
+  for (const g of groups) g.items.sort(byVendorPlatform);
   return groups;
 })();
 
@@ -73,6 +82,19 @@ interface Tip {
 const clip = (t: string, n = 220) => (t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t);
 
 const runtimeLabel = (r?: Runtime) => (r ? r.label.replace(/\s*\(.*\)$/, "") : "No runtime");
+
+/** A short runtime identifier for chips and column headers: product and version
+ *  without the parenthetical detail, trailing comma clauses or dates (e.g.
+ *  "Databricks Runtime 19", "Serverless compute"). The full label stays in the
+ *  panel dropdown and the cell detail sheet. */
+const runtimeShort = (r?: Runtime) =>
+  r
+    ? r.label
+        .replace(/\s*\(.*\)\s*$/, "")
+        .replace(/\s+release of .*$/i, "")
+        .split(",")[0]
+        .trim()
+    : "No runtime";
 
 const verKey = (v: string | null) => (v ?? "0").split(".").map((n) => n.padStart(3, "0")).join(".");
 /** Newest Apache release first, so a runtime's missing features sit at the top of each category. */
@@ -174,12 +196,14 @@ export function GapSummary() {
 
 export function MatrixTable() {
   // The matrix opens with the Apache Spark columns only; readers add the
-  // managed platforms they want to compare. `selected` holds platform ids in
-  // the order they were added, so no vendor is shown ahead of another.
+  // managed platforms they want to compare. `selected` holds which platform ids
+  // are shown; the columns themselves are sorted alphabetically (see `cols`).
   const [selected, setSelected] = useState<string[]>([]);
   // Platform selection lives in a collapsible side panel, not a modal, so the
-  // reader keeps the matrix in view while adding or removing columns.
-  const [panelOpen, setPanelOpen] = useState(false);
+  // reader keeps the matrix in view while adding or removing columns. It opens
+  // expanded because adding platforms to compare is the core value of the page;
+  // the reader can collapse it from the panel or the toolbar toggle.
+  const [panelOpen, setPanelOpen] = useState(true);
   // When the panel is opened from a column's Change runtime link, focus that
   // platform's runtime control once the panel is open.
   const [focusPlatform, setFocusPlatform] = useState<string | null>(null);
@@ -189,7 +213,12 @@ export function MatrixTable() {
   };
   useEffect(() => {
     if (!panelOpen || !focusPlatform) return;
-    document.getElementById(`smx-rt-${focusPlatform}`)?.focus();
+    // The panel is open by default, so a column's "Change runtime" link just
+    // scrolls that platform's dropdown into view and focuses it, rather than
+    // opening a separate flow. focus-within highlights the control.
+    const el = document.getElementById(`smx-rt-${focusPlatform}`);
+    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    el?.focus();
     setFocusPlatform(null);
   }, [panelOpen, focusPlatform]);
   const [category, setCategory] = useState("all");
@@ -214,7 +243,10 @@ export function MatrixTable() {
   const runtimeOf = (p: Platform) => p.runtimes.find((r) => r.id === picked[p.id]) ?? defaultRuntime(p);
   const cols = selected
     .map((id) => SHOWN_PLATFORMS.find((p) => p.id === id))
-    .filter((p): p is Platform => Boolean(p));
+    .filter((p): p is Platform => Boolean(p))
+    // Columns appear alphabetically by vendor then platform, matching the panel,
+    // regardless of the order the reader added them.
+    .sort(byVendorPlatform);
   const colRuntimes = cols.map(runtimeOf);
   const nCols = 1 + APACHE_MINORS.length + cols.length;
 
@@ -343,7 +375,7 @@ export function MatrixTable() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 p-2.5">
         <button
           type="button"
           onClick={() => setPanelOpen((o) => !o)}
@@ -351,7 +383,7 @@ export function MatrixTable() {
           aria-controls="smx-platform-panel"
           className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
         >
-          <Plus className="h-3.5 w-3.5" /> Add platforms to compare
+          <Plus className="h-3.5 w-3.5" /> {panelOpen ? "Hide platform panel" : "Add platforms to compare"}
         </button>
         <select
           className="h-8 rounded-md border border-input bg-background px-2 text-xs"
@@ -400,7 +432,9 @@ export function MatrixTable() {
                 className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/5 py-1 pl-3 pr-1 text-xs"
               >
                 <span className="font-medium text-foreground">{shortName(p)}</span>
-                <span className="text-muted-foreground">{runtimeLabel(r)}</span>
+                <span className="text-muted-foreground" title={runtimeLabel(r)}>
+                  {runtimeShort(r)}
+                </span>
                 <button
                   type="button"
                   onClick={() => removePlatform(p.id)}
@@ -506,8 +540,8 @@ export function MatrixTable() {
             </div>
           </aside>
         ) : null}
-        <div className="smx-scroll min-w-0 flex-1">
-          <table className="smx w-full" onClick={onTableClick} onMouseOver={onTableOver} onMouseLeave={dropTip}>
+        <div className="smx-scroll w-fit max-w-full">
+          <table className="smx" onClick={onTableClick} onMouseOver={onTableOver} onMouseLeave={dropTip}>
           <caption className="sr-only">
             Apache Spark features (rows) across managed Spark services (columns), each at its newest generally available
             runtime, with Apache Spark releases for comparison. Each cell gives the support level; select it for the
@@ -544,7 +578,9 @@ export function MatrixTable() {
                     <span className="block text-xs font-semibold leading-tight text-foreground" title={p.name}>
                       {shortName(p)}
                     </span>
-                    <span className="mt-1 block text-[0.65rem] leading-tight text-muted-foreground">{runtimeLabel(r)}</span>
+                    <span className="mt-1 block text-[0.65rem] leading-tight text-muted-foreground" title={runtimeLabel(r)}>
+                      {runtimeShort(r)}
+                    </span>
                     <span className="mt-0.5 block font-mono text-[0.65rem] text-muted-foreground">
                       Spark {r?.spark_base ?? "?"}
                       {r?.spark_via ? "*" : ""}
@@ -646,7 +682,7 @@ export function MatrixTable() {
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
-        The Apache Spark release columns are sorted newest first. Added services follow in the order you pick them, each
+        The Apache Spark release columns are sorted newest first. Added services follow alphabetically by vendor, each
         shown at its newest generally available runtime; change the runtime from the panel or the column's Change runtime
         link. A <span className="font-mono">*</span> marks a Spark version the vendor states through a paired product.
         Select a cell for its source.
