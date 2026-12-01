@@ -527,39 +527,15 @@ export function MatrixTable() {
         </label>
       </div>
 
-      {/* Selected platforms as removable chips; each names its runtime legibly. */}
-      {cols.length > 0 ? (
-        <ul className="flex flex-wrap items-center gap-2" aria-label="Platforms being compared">
-          {cols.map((p, i) => {
-            const r = colRuntimes[i];
-            return (
-              <li
-                key={p.id}
-                className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/5 py-1 pl-3 pr-1 text-xs"
-              >
-                <span className="font-medium text-foreground">{shortName(p)}</span>
-                <span className="text-muted-foreground" title={runtimeLabel(r)}>
-                  {runtimeShort(r)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => removePlatform(p.id)}
-                  aria-label={`Remove ${p.name}`}
-                  className="inline-flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
+      {/* When nothing is selected, orient the reader. Active selections show in the
+          left rail (and each column header), so a separate chips row is redundant. */}
+      {cols.length === 0 ? (
         <p className="text-xs text-muted-foreground">
           Showing Apache Spark releases only. Use{" "}
           <span className="font-medium text-foreground">Add platforms to compare</span> to add a managed Spark service
           and choose its runtime.
         </p>
-      )}
+      ) : null}
       <Legend />
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
@@ -577,8 +553,8 @@ export function MatrixTable() {
               <div>
                 <h3 className="text-sm font-semibold text-foreground">Add platforms to compare</h3>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Pick the managed Spark services to show next to Apache Spark, and each one's runtime. Remove them
-                  from the chips above the matrix or by unchecking here.
+                  Pick the managed Spark services to show next to Apache Spark, and each one's runtime. Uncheck here,
+                  or use a column's remove control, to drop one.
                 </p>
               </div>
               <button
