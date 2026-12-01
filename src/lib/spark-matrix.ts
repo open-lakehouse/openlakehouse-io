@@ -111,7 +111,7 @@ export const LEVELS: { level: Level; code: string; label: string; short: string;
     meaning: "The vendor's documentation says the feature is supported on this runtime, with a quotation." },
   { level: "ahead", code: "A", label: "Ahead of Apache", short: "✓+",
     meaning: "The vendor documents the feature on a runtime whose Apache Spark base does not have it yet (a backport or vendor build)." },
-  { level: "inherited", code: "I", label: "In the Apache base", short: "✓",
+  { level: "inherited", code: "I", label: "Included in OSS", short: "✓",
     meaning: "The runtime's Apache Spark version contains the feature, verified in Spark's source at that release. The vendor's documentation says nothing either way." },
   { level: "partial", code: "P", label: "Partial", short: "~",
     meaning: "The vendor documents limits, such as only some APIs, languages or sources." },

@@ -8,7 +8,6 @@
 // keeps the prerendered markup small.
 import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Plus, Search, X } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
   APACHE_MINORS,
@@ -175,14 +174,21 @@ export function MatrixTable() {
   // managed platforms they want to compare. `selected` holds platform ids in
   // the order they were added, so no vendor is shown ahead of another.
   const [selected, setSelected] = useState<string[]>([]);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  // When the picker is opened from a column's Change runtime link, focus that
-  // platform's runtime control instead of the dialog's first element.
+  // Platform selection lives in a collapsible side panel, not a modal, so the
+  // reader keeps the matrix in view while adding or removing columns.
+  const [panelOpen, setPanelOpen] = useState(false);
+  // When the panel is opened from a column's Change runtime link, focus that
+  // platform's runtime control once the panel is open.
   const [focusPlatform, setFocusPlatform] = useState<string | null>(null);
-  const openPicker = (platformId: string | null = null) => {
+  const openPanel = (platformId: string | null = null) => {
     setFocusPlatform(platformId);
-    setPickerOpen(true);
+    setPanelOpen(true);
   };
+  useEffect(() => {
+    if (!panelOpen || !focusPlatform) return;
+    document.getElementById(`smx-rt-${focusPlatform}`)?.focus();
+    setFocusPlatform(null);
+  }, [panelOpen, focusPlatform]);
   const [category, setCategory] = useState("all");
   const [q, setQ] = useState("");
   const [onlyDiff, setOnlyDiff] = useState(false);
@@ -334,10 +340,12 @@ export function MatrixTable() {
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={() => openPicker()}
+          onClick={() => setPanelOpen((o) => !o)}
+          aria-expanded={panelOpen}
+          aria-controls="smx-platform-panel"
           className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
         >
-          <Plus className="h-3.5 w-3.5" /> Add a platform
+          <Plus className="h-3.5 w-3.5" /> Add platforms to compare
         </button>
         <select
           className="h-8 rounded-md border border-input bg-background px-2 text-xs"
@@ -401,14 +409,90 @@ export function MatrixTable() {
         </ul>
       ) : (
         <p className="text-xs text-muted-foreground">
-          Showing Apache Spark releases only. Use <span className="font-medium text-foreground">Add a platform</span> to
-          compare a managed Spark service and choose its runtime.
+          Showing Apache Spark releases only. Use{" "}
+          <span className="font-medium text-foreground">Add platforms to compare</span> to add a managed Spark service
+          and choose its runtime.
         </p>
       )}
       <Legend />
 
-      <div className="smx-scroll">
-        <table className="smx" onClick={onTableClick} onMouseOver={onTableOver} onMouseLeave={dropTip}>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+        {panelOpen ? (
+          <aside
+            id="smx-platform-panel"
+            aria-label="Add platforms to compare"
+            className="w-full shrink-0 rounded-xl border border-border bg-card p-4 lg:w-80"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">Add platforms to compare</h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Pick the managed Spark services to show next to Apache Spark, and each one's runtime. Remove them
+                  from the chips above the matrix or by unchecking here.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPanelOpen(false)}
+                aria-label="Collapse panel"
+                className="-mr-1 -mt-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-4 space-y-4">
+              {PLATFORMS_BY_VENDOR.map((group) => (
+                <div key={group.vendor}>
+                  <h4 className="mb-1.5 text-[0.7rem] font-semibold uppercase tracking-wide text-muted-foreground">
+                    {group.vendor}
+                  </h4>
+                  <ul className="space-y-2.5">
+                    {group.items.map((p) => {
+                      const on = selected.includes(p.id);
+                      const r = runtimeOf(p);
+                      return (
+                        <li key={p.id} className="flex flex-col gap-1">
+                          <label className="flex items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={on}
+                              onChange={() => (on ? removePlatform(p.id) : addPlatform(p.id))}
+                              className="accent-[hsl(var(--primary))]"
+                            />
+                            <span className="font-semibold text-foreground">{p.name}</span>
+                          </label>
+                          {p.runtimes.length > 1 ? (
+                            <select
+                              id={`smx-rt-${p.id}`}
+                              className="ml-6 h-6 max-w-full rounded border border-input bg-background px-1.5 py-0 text-[0.7rem] font-normal text-muted-foreground"
+                              value={r?.id}
+                              onChange={(e) => setRuntime(p.id, e.target.value)}
+                              aria-label={`${p.name} runtime`}
+                              title={runtimeLabel(r)}
+                            >
+                              {p.runtimes.map((rt) => (
+                                <option key={rt.id} value={rt.id}>
+                                  {runtimeLabel(rt)}
+                                  {rt.status === "eol" ? " (EOL)" : ""}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="ml-6 truncate text-[0.7rem] font-normal text-muted-foreground" title={runtimeLabel(r)}>
+                              {runtimeLabel(r)}
+                            </span>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </aside>
+        ) : null}
+        <div className="smx-scroll min-w-0 flex-1">
+          <table className="smx" onClick={onTableClick} onMouseOver={onTableOver} onMouseLeave={dropTip}>
           <caption className="sr-only">
             Apache Spark features (rows) across managed Spark services (columns), each at its newest generally available
             runtime, with Apache Spark releases for comparison. Each cell gives the support level; select it for the
@@ -453,8 +537,8 @@ export function MatrixTable() {
                     {p.runtimes.length > 1 ? (
                       <button
                         type="button"
-                        onClick={() => openPicker(p.id)}
-                        className="mt-0.5 block text-[0.65rem] font-medium text-primary hover:underline"
+                        onClick={() => openPanel(p.id)}
+                        className="mt-0.5 block text-[0.6rem] font-normal text-primary hover:underline"
                       >
                         Change runtime
                       </button>
@@ -491,7 +575,7 @@ export function MatrixTable() {
                     <tr key={f.id}>
                       <th scope="row" className="smx-feat" data-feat={f.id}>
                         <b>{f.title}</b>
-                        <small>{f.vendor_only ? "Vendor capability" : `Apache ${f.since ?? "n/a"}`}</small>
+                        {f.vendor_only ? <small>Vendor capability</small> : null}
                         {f.summary ? <span className="smx-feat-desc">{f.summary}</span> : null}
                       </th>
                       {APACHE_MINORS.map((m) => (
@@ -544,10 +628,11 @@ export function MatrixTable() {
             </tr>
           </tfoot>
         </table>
+        </div>
       </div>
       <p className="text-xs text-muted-foreground">
         The Apache Spark release columns are sorted newest first. Added services follow in the order you pick them, each
-        shown at its newest generally available runtime; change the runtime from the picker or the column's Change runtime
+        shown at its newest generally available runtime; change the runtime from the panel or the column's Change runtime
         link. A <span className="font-mono">*</span> marks a Spark version the vendor states through a paired product.
         Select a cell for its source.
       </p>
@@ -591,93 +676,6 @@ export function MatrixTable() {
           {sel && <CellDetails sel={sel} />}
         </SheetContent>
       </Sheet>
-
-      <Dialog
-        open={pickerOpen}
-        onOpenChange={(o) => {
-          setPickerOpen(o);
-          if (!o) setFocusPlatform(null);
-        }}
-      >
-        <DialogContent
-          className="max-h-[85vh] overflow-y-auto"
-          onOpenAutoFocus={(e) => {
-            if (!focusPlatform) return;
-            const el = document.getElementById(`smx-rt-${focusPlatform}`);
-            if (el) {
-              e.preventDefault();
-              el.focus();
-            }
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Add a platform to compare</DialogTitle>
-            <DialogDescription>
-              Choose the managed Spark services you want next to Apache Spark, and the runtime of each. Add as many as
-              you like; remove them from the chips above the matrix.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-5">
-            {PLATFORMS_BY_VENDOR.map((group) => (
-              <div key={group.vendor}>
-                <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {group.vendor}
-                </h4>
-                <ul className="space-y-2">
-                  {group.items.map((p) => {
-                    const on = selected.includes(p.id);
-                    const r = runtimeOf(p);
-                    return (
-                      <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                        <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
-                          <input
-                            type="checkbox"
-                            checked={on}
-                            onChange={() => (on ? removePlatform(p.id) : addPlatform(p.id))}
-                            className="accent-[hsl(var(--primary))]"
-                          />
-                          <span className="font-medium text-foreground">{p.name}</span>
-                        </label>
-                        {p.runtimes.length > 1 ? (
-                          <select
-                            id={`smx-rt-${p.id}`}
-                            className="h-8 max-w-full rounded-md border border-input bg-background px-2 text-xs"
-                            value={r?.id}
-                            onChange={(e) => setRuntime(p.id, e.target.value)}
-                            aria-label={`${p.name} runtime`}
-                          >
-                            {p.runtimes.map((rt) => (
-                              <option key={rt.id} value={rt.id}>
-                                {runtimeLabel(rt)}
-                                {rt.spark_base ? `, Spark ${rt.spark_base}` : ""}
-                                {rt.status === "eol" ? " (EOL)" : ""}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">
-                            {runtimeLabel(r)}
-                            {r?.spark_base ? `, Spark ${r.spark_base}` : ""}
-                          </span>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ))}
-          </div>
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => setPickerOpen(false)}
-              className="inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
-            >
-              Done
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

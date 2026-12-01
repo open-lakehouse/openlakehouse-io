@@ -36,18 +36,17 @@ describe("MatrixTable", () => {
     for (const p of SHOWN_PLATFORMS) expect(html).not.toContain(`title="${p.name.replace(/&/g, "&amp;")}"`);
     // The Apache Spark release columns are always shown, and the add control is present.
     expect(html).toContain(APACHE_MINORS[0]);
-    expect(html).toContain("Add a platform");
+    expect(html).toContain("Add platforms to compare");
   });
 
   it("opens the source for a cell", () => {
     const { container } = render(<MatrixTable />);
     const p = SHOWN_PLATFORMS[0];
 
-    // Additive default: add the first service through the picker, then compare it.
-    fireEvent.click(screen.getByRole("button", { name: /add a platform/i }));
-    const picker = screen.getByRole("dialog");
-    fireEvent.click(within(picker).getByRole("checkbox", { name: p.name }));
-    fireEvent.click(within(picker).getByRole("button", { name: /^done$/i }));
+    // Additive default: open the side panel, add the first service, then compare it.
+    fireEvent.click(screen.getByRole("button", { name: /add platforms to compare/i }));
+    const panel = screen.getByRole("complementary", { name: /add platforms to compare/i });
+    fireEvent.click(within(panel).getByRole("checkbox", { name: p.name }));
 
     // Click that service's cell in the Spark Connect server row (the last button in the row).
     const row = container.querySelector('th[data-feat="spark-connect"]')!.closest("tr") as HTMLElement;
