@@ -180,15 +180,38 @@ const apacheMissing = (m: string) =>
 /** Above the table: how far each service, and each older Apache line, is behind the newest Apache release. */
 export function GapSummary() {
   const total = features.filter((f) => !f.vendor_only && apacheLevel(f, LATEST_MINOR) === "documented").length;
-  const services = SHOWN_PLATFORMS.map((p) => {
-    const r = defaultRuntime(p);
-    return { p, r, n: missingFromLatest(p, r?.id) };
-  })
-    .filter((x) => x.r?.spark_base)
-    .sort((a, b) => b.n - a.n || shortName(a.p).localeCompare(shortName(b.p)));
-  const minors = APACHE_MINORS.slice(1)
-    .map((m) => ({ m, n: apacheMissing(m) }))
-    .sort((a, b) => b.n - a.n);
+  // One combined list: the older Apache release lines and each managed service at
+  // its newest generally available runtime, sorted by how many features they are
+  // missing from the newest Apache line, longest gap first.
+  const gapItems: { key: string; label: JSX.Element; title?: string; n: number; sortName: string }[] = [
+    ...APACHE_MINORS.slice(1).map((m) => ({
+      key: `apache-${m}`,
+      label: (
+        <span className="truncate">
+          <span className="text-muted-foreground">Apache </span>
+          <span className="font-mono text-xs">Spark {m}</span>
+        </span>
+      ),
+      title: `Apache Spark ${m}`,
+      n: apacheMissing(m),
+      sortName: `Spark ${m}`,
+    })),
+    ...SHOWN_PLATFORMS.map((p) => ({ p, r: defaultRuntime(p) }))
+      .filter((x) => x.r?.spark_base)
+      .map(({ p, r }) => ({
+        key: p.id,
+        label: (
+          <span className="truncate">
+            <span className="text-muted-foreground">{p.vendor} </span>
+            {shortName(p)}
+            <span className="ml-1 font-mono text-xs text-muted-foreground">Spark {r?.spark_base}</span>
+          </span>
+        ),
+        title: `${p.name}, ${runtimeLabel(r)}`,
+        n: missingFromLatest(p, r?.id),
+        sortName: shortName(p),
+      })),
+  ].sort((a, b) => b.n - a.n || a.sortName.localeCompare(b.sortName));
   const bar = (n: number) => `${Math.round((n / Math.max(total, 1)) * 100)}%`;
   return (
     <section aria-labelledby="smx-gap-heading" className="mt-10 rounded-xl border border-border bg-card p-4 md:p-6">
@@ -201,41 +224,23 @@ export function GapSummary() {
         line and each service at its newest generally available runtime is missing, longest bar first.
       </p>
 
-      {/* Two separate comparisons, stacked: Apache release lines, then managed services. */}
-      <div className="mt-5 space-y-6">
-        <div>
-          <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Apache Spark release lines
-          </h4>
-          <ul className="space-y-1.5 text-sm">
-            {minors.map(({ m, n }) => (
-              <li key={m} className="grid grid-cols-[6rem_minmax(0,1fr)_5.5rem] items-center gap-3">
-                <span className="font-mono">Spark {m}</span>
-                <span className="h-2 rounded bg-muted"><span className="smx-gapbar" style={{ width: bar(n) }} /></span>
-                <span className="text-right text-xs font-semibold text-red-700 dark:text-red-300">missing {n}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className="border-t border-border pt-5">
-          <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Managed services</h4>
-          <ul className="space-y-1.5 text-sm">
-            {services.map(({ p, r, n }) => (
-              <li key={p.id} className="grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)_5.5rem] items-center gap-3">
-                <span className="truncate" title={`${p.name}, ${runtimeLabel(r)}`}>
-                  <span className="text-muted-foreground">{p.vendor} </span>
-                  {shortName(p)}
-                  <span className="ml-1 font-mono text-xs text-muted-foreground">Spark {r?.spark_base}</span>
-                </span>
-                <span className="h-2 rounded bg-muted"><span className="smx-gapbar" style={{ width: bar(n) }} /></span>
-                <span className={`text-right text-xs font-semibold ${n ? "text-red-700 dark:text-red-300" : "text-green-700 dark:text-green-300"}`}>
-                  {n ? `missing ${n}` : "all of " + LATEST_MINOR}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
+      {/* One combined list, Apache release lines and managed services together,
+          sorted by the size of the gap, longest first. */}
+      <ul className="mt-5 space-y-1.5 text-sm">
+        {gapItems.map((it) => (
+          <li key={it.key} className="grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)_5.5rem] items-center gap-3">
+            <span className="truncate" title={it.title}>
+              {it.label}
+            </span>
+            <span className="h-2 rounded bg-muted"><span className="smx-gapbar" style={{ width: bar(it.n) }} /></span>
+            <span
+              className={`text-right text-xs font-semibold ${it.n ? "text-red-700 dark:text-red-300" : "text-green-700 dark:text-green-300"}`}
+            >
+              {it.n ? `missing ${it.n}` : "all of " + LATEST_MINOR}
+            </span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -562,7 +567,11 @@ export function MatrixTable() {
           <aside
             id="smx-platform-panel"
             aria-label="Add platforms to compare"
-            className="w-full shrink-0 rounded-xl border border-border bg-card p-4 lg:w-80"
+            // Pinned like a Sephora filter rail: on wide screens it sticks below
+            // the site header (h-16) and the matrix's own sticky column headers
+            // (top-[65px]), staying in view as the matrix scrolls, and scrolls
+            // internally if the platform list is taller than the viewport.
+            className="w-full shrink-0 rounded-xl border border-border bg-card p-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:w-80 lg:overflow-y-auto"
           >
             <div className="flex items-start justify-between gap-2">
               <div>

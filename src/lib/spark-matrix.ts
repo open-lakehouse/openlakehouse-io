@@ -200,7 +200,7 @@ export type Column = "apache" | "vendor";
  *  inline as a neutral cell badge, and again (with the label) in the legend,
  *  hover card and detail sheet. Every marker has a visible badge. */
 export const MARKERS: { marker: Marker; label: string; kind: "provenance" | "caveat"; cell: string; meaning: string }[] = [
-  { marker: "in-oss", label: "In OSS", kind: "provenance", cell: "OSS",
+  { marker: "in-oss", label: "Included in OSS", kind: "provenance", cell: "OSS",
     meaning: "The runtime's Apache Spark release contains the feature, verified in Spark's source at that release. The vendor documents nothing either way." },
   { marker: "vendor-documented", label: "Vendor-documented", kind: "provenance", cell: "DOC",
     meaning: "The vendor's own documentation states the feature is supported on this runtime, with a quotation." },

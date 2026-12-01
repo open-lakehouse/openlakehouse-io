@@ -209,6 +209,14 @@
   .bg-brand-gradient {
     background: var(--gradient-brand);
   }
+  /* Brand gradient with a navy ink scrim so white copy clears WCAG contrast
+     (normal text >=4.5:1, large headings >=3:1) even over the light-blue end of
+     the gradient, in both light and dark mode. */
+  .bg-brand-gradient-ink {
+    background:
+      linear-gradient(0deg, hsl(var(--navy-900) / 0.68), hsl(var(--navy-900) / 0.68)),
+      var(--gradient-brand);
+  }
   .bg-aurora {
     background: var(--gradient-aurora);
   }

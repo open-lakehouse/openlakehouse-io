@@ -91,15 +91,15 @@ const SparkMatrixTable = () => (
     <Seo title={TABLE_TITLE} description={TABLE_META_DESCRIPTION} path={TABLE_PATH} jsonLd={[datasetLd, breadcrumbLd]} />
     <SiteHeader />
     <main className="flex-1">
-      <section className="bg-brand-gradient text-primary-foreground">
+      <section className="bg-brand-gradient-ink text-white">
         <div className="container py-10 md:py-14">
-          <Link to={SLUG} className="inline-flex items-center gap-1.5 text-sm text-white/80 hover:text-white mb-4">
+          <Link to={SLUG} className="inline-flex items-center gap-1.5 text-sm text-white/90 hover:text-white mb-4">
             <ArrowLeft className="h-4 w-4" /> {TITLE}
           </Link>
-          <p className="text-sm font-medium uppercase tracking-widest text-white/80">Open Lakehouse project</p>
-          <h1 className="mt-2 text-4xl md:text-5xl font-bold tracking-tight">{TITLE}: the comparison table</h1>
-          <p className="mt-3 text-lg md:text-xl text-white/85 max-w-3xl">{TAGLINE}</p>
-          <p className="mt-3 text-base text-white/75 max-w-3xl">{DESCRIPTION}</p>
+          <p className="text-sm font-medium uppercase tracking-widest text-white/90">Open Lakehouse project</p>
+          <h1 className="mt-2 text-4xl md:text-5xl font-bold tracking-tight text-white">{TITLE}: the comparison table</h1>
+          <p className="mt-3 text-lg md:text-xl text-white/90 max-w-3xl">{TAGLINE}</p>
+          <p className="mt-3 text-base text-white/90 max-w-3xl">{DESCRIPTION}</p>
           <div className="mt-6 flex flex-wrap gap-3">
             <a
               href={EXPLORER_PATH}
