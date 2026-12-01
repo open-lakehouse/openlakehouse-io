@@ -6,43 +6,51 @@
 // Cells carry data-p (platform column) / data-a (Apache column) and data-f
 // (feature row) and are handled by one click listener on the table, which
 // keeps the prerendered markup small.
-import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { ChevronDown, Plus, Search, X } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
   APACHE_MINORS,
   CATEGORIES,
-  LEVELS,
   LEVEL_META,
+  MARKERS,
+  MARKER_META,
   SHOWN_PLATFORMS,
+  STATUSES,
+  STATUS_META,
   apacheLevel,
+  byCurrency,
   cellFor,
   defaultRuntime,
   features,
   hasIt,
   humanize,
+  markersOf,
   shortName,
   shortUrl,
+  statusOf,
   vendorCell,
   vendorRows,
   type CellInfo,
   type Claim,
+  type Column,
   type Feature,
   type Level,
+  type Marker,
   type Platform,
   type Runtime,
 } from "@/lib/spark-matrix";
 
+/** useLayoutEffect on the client, useEffect during SSR, so measuring the hover
+ *  card before paint does not warn when the matrix is prerendered. */
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
 const VENDOR_ROWS = vendorRows(SHOWN_PLATFORMS);
 
-/** Alphabetical by vendor, then by platform name, so the panel and the matrix
- *  columns share one order. Apache is not in this set; it stays pinned first. */
-const byVendorPlatform = (a: Platform, b: Platform) =>
-  a.vendor.localeCompare(b.vendor, undefined, { sensitivity: "base" }) ||
-  a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
-
-/** Platforms offered in the picker, grouped by vendor. Vendors are listed
- *  alphabetically, and the platforms within each vendor alphabetically too. */
+/** Platforms offered in the picker, grouped by vendor. Both the vendor groups
+ *  and the platforms within each are ordered by version currency, most current
+ *  first, so the panel follows the same order as the matrix columns. Apache is
+ *  not in this set; it stays pinned first. */
 const PLATFORMS_BY_VENDOR: { vendor: string; items: Platform[] }[] = (() => {
   const groups: { vendor: string; items: Platform[] }[] = [];
   for (const p of SHOWN_PLATFORMS) {
@@ -50,8 +58,9 @@ const PLATFORMS_BY_VENDOR: { vendor: string; items: Platform[] }[] = (() => {
     if (g) g.items.push(p);
     else groups.push({ vendor: p.vendor, items: [p] });
   }
-  groups.sort((a, b) => a.vendor.localeCompare(b.vendor, undefined, { sensitivity: "base" }));
-  for (const g of groups) g.items.sort(byVendorPlatform);
+  for (const g of groups) g.items.sort(byCurrency);
+  // SHOWN_PLATFORMS is already most-current first, so the first time a vendor
+  // appears is its most-current platform: that fixes the group order too.
   return groups;
 })();
 
@@ -69,11 +78,15 @@ interface Selection {
 interface Tip {
   x: number;
   y: number;
-  /** When true the card is anchored by its bottom edge (y) and grows upward, so a
-   *  row near the viewport bottom does not push the card off-screen. */
+  /** When true the preferred placement is above the anchor row (not enough room
+   *  below); the card's bottom edge sits at y. The final position is then clamped
+   *  into the viewport once the card's height is measured. */
   above?: boolean;
   heading: string;
   level?: Level;
+  /** The matrix column the cell is in, so the hover card shows the same markers
+   *  the cell does. Absent for feature-name tips. */
+  column?: Column;
   text?: string;
   quote?: string;
   links: { label: string; href: string }[];
@@ -99,7 +112,6 @@ const runtimeShort = (r?: Runtime) =>
 const verKey = (v: string | null) => (v ?? "0").split(".").map((n) => n.padStart(3, "0")).join(".");
 /** Newest Apache release first, so a runtime's missing features sit at the top of each category. */
 const bySinceDesc = (a: Feature, b: Feature) => verKey(b.since).localeCompare(verKey(a.since));
-const minorOf = (v: string | null) => (v ? v.split(".").slice(0, 2).join(".") : "");
 const LATEST_MINOR = APACHE_MINORS[0];
 /** Spark features in the newest Apache release line that this runtime does not have. */
 const missingFromLatest = (p: Platform, runtimeId: string | undefined) =>
@@ -111,18 +123,52 @@ function matches(text: string, q: string) {
   return !q || text.toLowerCase().includes(q.toLowerCase());
 }
 
-export function Legend() {
+/** A small inline chip for a marker, used in the legend, the hover card and the
+ *  detail sheet. Markers are never a colour; they read as neutral badges. */
+function MarkerChip({ marker }: { marker: Marker }) {
+  const m = MARKER_META[marker];
   return (
-    <ul className="flex flex-wrap gap-x-4 gap-y-2 text-xs" aria-label="Legend">
-      {LEVELS.map((l) => (
-        <li key={l.level} className="flex items-center gap-1.5">
-          <span className={`smx-c smx-${l.level} !h-5 !w-7 !min-w-0`} aria-hidden="true">
-            {l.short}
-          </span>
-          <span className="font-medium">{l.label}</span>
+    <span className="smx-mark" aria-hidden="true">
+      {m.cell ? <span className="smx-mark-glyph">{m.cell}</span> : null}
+      {m.label}
+    </span>
+  );
+}
+
+export function Legend() {
+  const provenance = MARKERS.filter((m) => m.kind === "provenance");
+  const caveats = MARKERS.filter((m) => m.kind === "caveat");
+  return (
+    <div className="space-y-2 text-xs">
+      {/* The four statuses are the colour key: one per cell. */}
+      <ul className="flex flex-wrap gap-x-4 gap-y-2" aria-label="Status (cell colour)">
+        {STATUSES.map((s) => (
+          <li key={s.status} className="flex items-center gap-1.5">
+            <span className={`smx-c smx-${s.status} !h-5 !w-7 !min-w-0`} aria-hidden="true">
+              {s.short}
+            </span>
+            <span className="font-medium">{s.label}</span>
+          </li>
+        ))}
+      </ul>
+      {/* Markers are independent of colour: provenance and caveats shown as badges. */}
+      <ul className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground" aria-label="Markers">
+        <li className="font-medium text-foreground">Markers:</li>
+        {provenance.map((m) => (
+          <li key={m.marker}>
+            <MarkerChip marker={m.marker} />
+          </li>
+        ))}
+        <li aria-hidden="true" className="text-border">
+          |
         </li>
-      ))}
-    </ul>
+        {caveats.map((m) => (
+          <li key={m.marker}>
+            <MarkerChip marker={m.marker} />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -227,6 +273,11 @@ export function MatrixTable() {
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [sel, setSel] = useState<Selection | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
+  // The card's final viewport position, set after its height is measured so it is
+  // always clamped fully on-screen. Null until measured, so the first paint of a
+  // new card is hidden rather than flashing at an unclamped spot.
+  const [tipPos, setTipPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
   const tipTimer = useRef<number | undefined>(undefined);
   const keepTip = () => window.clearTimeout(tipTimer.current);
   const dropTip = () => {
@@ -239,14 +290,49 @@ export function MatrixTable() {
     window.addEventListener("scroll", close, { passive: true, capture: true });
     return () => window.removeEventListener("scroll", close, { capture: true });
   }, []);
+  // Measure the card and clamp it into the viewport. `above` is only a preferred
+  // placement: the card is pinned so its top never goes above the margin, then its
+  // height is capped so its bottom never goes below the margin either (it scrolls
+  // internally if the content, including the taller marker row, does not fit).
+  // Runs before paint, so the clamped position is the first shown.
+  useIsomorphicLayoutEffect(() => {
+    if (!tip) {
+      setTipPos(null);
+      return;
+    }
+    const el = tipRef.current;
+    if (!el) return;
+    const margin = 8;
+    // scrollHeight is the natural content height, unaffected by any maxHeight left
+    // over from the previous card, so re-measuring never feeds back on itself.
+    const height = el.scrollHeight;
+    const width = el.offsetWidth;
+    // The card is position:fixed, but an ancestor may shift its containing block
+    // off the viewport origin. Measure that offset (rendered rect vs the `top`/
+    // `left` currently applied) and compensate, so the values we set land the card
+    // at true viewport coordinates.
+    const cs = getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    const offsetY = rect.top - (parseFloat(cs.top) || 0);
+    const offsetX = rect.left - (parseFloat(cs.left) || 0);
+    const avail = window.innerHeight - margin * 2;
+    const h = Math.min(height, avail);
+    const preferredTop = tip.above ? tip.y - h : tip.y;
+    const topV = Math.min(Math.max(margin, preferredTop), Math.max(margin, window.innerHeight - margin - h));
+    const leftV = Math.min(Math.max(margin, tip.x), Math.max(margin, window.innerWidth - margin - width));
+    // Cap the height to whatever is left below the viewport top, so the card is
+    // always fully on-screen regardless of content height or a late reflow.
+    const maxHeight = window.innerHeight - margin - topV;
+    setTipPos({ top: topV - offsetY, left: leftV - offsetX, maxHeight });
+  }, [tip]);
 
   const runtimeOf = (p: Platform) => p.runtimes.find((r) => r.id === picked[p.id]) ?? defaultRuntime(p);
   const cols = selected
     .map((id) => SHOWN_PLATFORMS.find((p) => p.id === id))
     .filter((p): p is Platform => Boolean(p))
-    // Columns appear alphabetically by vendor then platform, matching the panel,
+    // Columns appear by version currency, most current first, matching the panel,
     // regardless of the order the reader added them.
-    .sort(byVendorPlatform);
+    .sort(byCurrency);
   const colRuntimes = cols.map(runtimeOf);
   const nCols = 1 + APACHE_MINORS.length + cols.length;
 
@@ -328,6 +414,7 @@ export function MatrixTable() {
         ...at,
         heading: `${f.title} in Apache Spark ${a}`,
         level,
+        column: "apache",
         text: level === "absent" ? `Added in Apache Spark ${f.since}.` : `In Apache Spark since ${f.since}.`,
         links: ev?.url ? [{ label: "Apache source", href: ev.url }] : [],
       });
@@ -356,19 +443,33 @@ export function MatrixTable() {
       ...at,
       heading: `${f?.title ?? humanize(fid)} on ${shortName(p)}`,
       level: c.level,
+      column: "vendor",
       text: claim?.note ?? text,
       quote: claim?.quote ? clip(claim.quote) : undefined,
       links,
     });
   };
 
-  const cellButton = (level: Level, data: Record<string, string>, since?: string | null) => {
-    const m = LEVEL_META[level];
-    const needs = level === "absent" && since ? `${minorOf(since)}+` : null;
+  const cellButton = (level: Level, column: Column, data: Record<string, string>, since?: string | null) => {
+    const status = statusOf(level);
+    const s = STATUS_META[status];
+    const marks = markersOf(level, column);
+    const absentSince = level === "absent" && since ? ` Added in Apache Spark ${since}.` : "";
     return (
-      <button type="button" className={`smx-c smx-${level}`} {...data}>
-        <span aria-hidden="true">{needs ?? m.short}</span>
-        <span className="sr-only">{needs ? `${m.label}: added in Apache Spark ${since}` : m.label}</span>
+      <button type="button" className={`smx-c smx-${status}`} {...data}>
+        <span aria-hidden="true" className="inline-flex items-center justify-center gap-0.5">
+          <span>{s.short}</span>
+          {marks.map((m) => (
+            <span key={m} className="smx-cellmark">
+              {MARKER_META[m].cell}
+            </span>
+          ))}
+        </span>
+        <span className="sr-only">
+          {s.label}
+          {marks.length ? `. ${marks.map((m) => MARKER_META[m].label).join(", ")}` : ""}
+          {absentSince}
+        </span>
       </button>
     );
   };
@@ -389,9 +490,9 @@ export function MatrixTable() {
           className="h-8 rounded-md border border-input bg-background px-2 text-xs"
           value={category}
           onChange={(e) => setCategory(e.target.value)}
-          aria-label="Feature category"
+          aria-label="Feature capability"
         >
-          <option value="all">All categories</option>
+          <option value="all">All capabilities</option>
           {CATEGORIES.map((c) => (
             <option key={c.id} value={c.id}>
               {c.title}
@@ -630,11 +731,11 @@ export function MatrixTable() {
                         {f.summary ? <span className="smx-feat-desc">{f.summary}</span> : null}
                       </th>
                       {APACHE_MINORS.map((m) => (
-                        <td key={m}>{f.vendor_only ? null : cellButton(apacheLevel(f, m), { "data-f": f.id, "data-a": m }, f.since)}</td>
+                        <td key={m}>{f.vendor_only ? null : cellButton(apacheLevel(f, m), "apache", { "data-f": f.id, "data-a": m }, f.since)}</td>
                       ))}
                       {cells.map((cell: CellInfo, i) => (
                         <td key={cols[i].id} className="smx-pcol">
-                          {cellButton(cell.level, { "data-f": f.id, "data-p": String(i) }, f.since)}
+                          {cellButton(cell.level, "vendor", { "data-f": f.id, "data-p": String(i) }, f.since)}
                         </td>
                       ))}
                     </tr>
@@ -652,7 +753,7 @@ export function MatrixTable() {
                         const cell = vendorCell(p, colRuntimes[i]?.id, v.id);
                         return (
                           <td key={p.id} className="smx-pcol">
-                            {cell.level === "undocumented" ? null : cellButton(cell.level, { "data-f": v.id, "data-p": String(i) })}
+                            {cell.level === "undocumented" ? null : cellButton(cell.level, "vendor", { "data-f": v.id, "data-p": String(i) })}
                           </td>
                         );
                       })}
@@ -682,28 +783,43 @@ export function MatrixTable() {
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
-        The Apache Spark release columns are sorted newest first. Added services follow alphabetically by vendor, each
-        shown at its newest generally available runtime; change the runtime from the panel or the column's Change runtime
-        link. A <span className="font-mono">*</span> marks a Spark version the vendor states through a paired product.
-        Select a cell for its source.
+        The Apache Spark release columns are sorted newest first. Added services follow by how current their newest
+        supported Spark version is, most current first, each shown at its newest generally available runtime; change the
+        runtime from the panel or the column's Change runtime link. A <span className="font-mono">*</span> marks a Spark
+        version the vendor states through a paired product. Select a cell for its source.
       </p>
 
       {tip && (
         <div
+          ref={tipRef}
           role="tooltip"
-          className="fixed z-50 w-80 rounded-lg border border-border bg-popover p-3 text-xs text-popover-foreground shadow-lg"
-          style={{ left: Math.max(8, tip.x), top: tip.y, transform: tip.above ? "translateY(-100%)" : undefined }}
+          className="fixed z-50 w-80 overflow-y-auto rounded-lg border border-border bg-popover p-3 text-xs text-popover-foreground shadow-lg"
+          style={{
+            left: tipPos?.left ?? Math.max(8, tip.x),
+            top: tipPos?.top ?? tip.y,
+            maxHeight: tipPos?.maxHeight,
+            visibility: tipPos ? "visible" : "hidden",
+          }}
           onMouseEnter={keepTip}
           onMouseLeave={dropTip}
         >
           <p className="font-semibold">{tip.heading}</p>
           {tip.level && (
-            <p className="mt-1 flex items-center gap-1.5">
-              <span className={`smx-c smx-${tip.level} !h-4 !w-6 !min-w-0`} aria-hidden="true">
-                {LEVEL_META[tip.level].short.replace("4.3+", "")}
-              </span>
-              {LEVEL_META[tip.level].label}
-            </p>
+            <div className="mt-1 space-y-1">
+              <p className="flex items-center gap-1.5">
+                <span className={`smx-c smx-${statusOf(tip.level)} !h-4 !w-6 !min-w-0`} aria-hidden="true">
+                  {STATUS_META[statusOf(tip.level)].short}
+                </span>
+                {STATUS_META[statusOf(tip.level)].label}
+              </p>
+              {markersOf(tip.level, tip.column ?? "vendor").length > 0 && (
+                <p className="flex flex-wrap items-center gap-1">
+                  {markersOf(tip.level, tip.column ?? "vendor").map((m) => (
+                    <MarkerChip key={m} marker={m} />
+                  ))}
+                </p>
+              )}
+            </div>
           )}
           {tip.text && <p className="mt-1 text-muted-foreground">{tip.text}</p>}
           {tip.quote && <blockquote className="mt-1.5 border-l-2 border-primary pl-2 italic">"{tip.quote}"</blockquote>}
@@ -733,7 +849,10 @@ export function MatrixTable() {
 
 function CellDetails({ sel }: { sel: Selection }) {
   const { feature: f, platform: p, runtime: r, level, claims } = sel;
-  const m = LEVEL_META[level];
+  const status = statusOf(level);
+  const s = STATUS_META[status];
+  const marks = markersOf(level, p ? "vendor" : "apache");
+  const lm = LEVEL_META[level];
   const where = p ? `${p.name}, ${runtimeLabel(r)}` : `Apache Spark ${sel.apacheMinor}`;
   const link = "break-all text-primary underline underline-offset-2 hover:no-underline";
   return (
@@ -742,8 +861,13 @@ function CellDetails({ sel }: { sel: Selection }) {
         <p className="text-xs uppercase tracking-wide text-muted-foreground">{where}</p>
         <SheetTitle>{sel.title}</SheetTitle>
         <SheetDescription className="flex flex-col gap-2 sm:items-start">
-          <span className={`smx-c smx-${level} !w-auto px-2`}>{m.label}</span>
-          <span>{m.meaning}</span>
+          <span className="flex flex-wrap items-center gap-2">
+            <span className={`smx-c smx-${status} !w-auto px-2`}>{s.label}</span>
+            {marks.map((mk) => (
+              <MarkerChip key={mk} marker={mk} />
+            ))}
+          </span>
+          <span>{lm.meaning}</span>
         </SheetDescription>
       </SheetHeader>
 
