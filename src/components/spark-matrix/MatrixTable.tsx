@@ -7,7 +7,7 @@
 // (feature row) and are handled by one click listener on the table, which
 // keeps the prerendered markup small.
 import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { Plus, Search, X } from "lucide-react";
+import { ChevronDown, Plus, Search, X } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
   APACHE_MINORS,
@@ -60,6 +60,9 @@ interface Selection {
 interface Tip {
   x: number;
   y: number;
+  /** When true the card is anchored by its bottom edge (y) and grows upward, so a
+   *  row near the viewport bottom does not push the card off-screen. */
+  above?: boolean;
   heading: string;
   level?: Level;
   text?: string;
@@ -270,7 +273,10 @@ export function MatrixTable() {
     if (!el) return dropTip();
     keepTip();
     const box = el.getBoundingClientRect();
-    const at = { x: Math.min(box.left, window.innerWidth - 336), y: box.bottom + 6 };
+    // Flip the card above the row when there is not enough room below it, so a
+    // near-bottom feature's card stays fully on-screen.
+    const above = window.innerHeight - box.bottom < 300;
+    const at = { x: Math.min(box.left, window.innerWidth - 336), y: above ? box.top - 6 : box.bottom + 6, above };
     if (el.dataset.feat) {
       const f = features.find((x) => x.id === el.dataset.feat);
       if (!f) return;
@@ -462,23 +468,32 @@ export function MatrixTable() {
                             <span className="font-semibold text-foreground">{p.name}</span>
                           </label>
                           {p.runtimes.length > 1 ? (
-                            <select
-                              id={`smx-rt-${p.id}`}
-                              className="ml-6 h-6 max-w-full rounded border border-input bg-background px-1.5 py-0 text-[0.7rem] font-normal text-muted-foreground"
-                              value={r?.id}
-                              onChange={(e) => setRuntime(p.id, e.target.value)}
-                              aria-label={`${p.name} runtime`}
-                              title={runtimeLabel(r)}
-                            >
-                              {p.runtimes.map((rt) => (
-                                <option key={rt.id} value={rt.id}>
-                                  {runtimeLabel(rt)}
-                                  {rt.status === "eol" ? " (EOL)" : ""}
-                                </option>
-                              ))}
-                            </select>
+                            // Native select kept for behavior and accessibility, but made
+                            // transparent and overlaid on a wrapping label so the full
+                            // selected runtime shows without the closed control clipping it.
+                            <div className="relative ml-6 rounded border border-input bg-background focus-within:ring-1 focus-within:ring-ring">
+                              <span className="block whitespace-normal py-1 pl-1.5 pr-6 text-[0.7rem] font-normal leading-snug text-muted-foreground">
+                                {runtimeLabel(r)}
+                                {r?.status === "eol" ? " (EOL)" : ""}
+                              </span>
+                              <ChevronDown className="pointer-events-none absolute right-1.5 top-1.5 h-3 w-3 text-muted-foreground" />
+                              <select
+                                id={`smx-rt-${p.id}`}
+                                className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
+                                value={r?.id}
+                                onChange={(e) => setRuntime(p.id, e.target.value)}
+                                aria-label={`${p.name} runtime`}
+                              >
+                                {p.runtimes.map((rt) => (
+                                  <option key={rt.id} value={rt.id}>
+                                    {runtimeLabel(rt)}
+                                    {rt.status === "eol" ? " (EOL)" : ""}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
                           ) : (
-                            <span className="ml-6 truncate text-[0.7rem] font-normal text-muted-foreground" title={runtimeLabel(r)}>
+                            <span className="ml-6 whitespace-normal text-[0.7rem] font-normal leading-snug text-muted-foreground">
                               {runtimeLabel(r)}
                             </span>
                           )}
@@ -492,7 +507,7 @@ export function MatrixTable() {
           </aside>
         ) : null}
         <div className="smx-scroll min-w-0 flex-1">
-          <table className="smx" onClick={onTableClick} onMouseOver={onTableOver} onMouseLeave={dropTip}>
+          <table className="smx w-full" onClick={onTableClick} onMouseOver={onTableOver} onMouseLeave={dropTip}>
           <caption className="sr-only">
             Apache Spark features (rows) across managed Spark services (columns), each at its newest generally available
             runtime, with Apache Spark releases for comparison. Each cell gives the support level; select it for the
@@ -641,7 +656,7 @@ export function MatrixTable() {
         <div
           role="tooltip"
           className="fixed z-50 w-80 rounded-lg border border-border bg-popover p-3 text-xs text-popover-foreground shadow-lg"
-          style={{ left: Math.max(8, tip.x), top: tip.y }}
+          style={{ left: Math.max(8, tip.x), top: tip.y, transform: tip.above ? "translateY(-100%)" : undefined }}
           onMouseEnter={keepTip}
           onMouseLeave={dropTip}
         >
