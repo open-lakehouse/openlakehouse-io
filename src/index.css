@@ -209,6 +209,14 @@
   .bg-brand-gradient {
     background: var(--gradient-brand);
   }
+  /* Brand gradient with a navy ink scrim so white copy clears WCAG contrast
+     (normal text >=4.5:1, large headings >=3:1) even over the light-blue end of
+     the gradient, in both light and dark mode. */
+  .bg-brand-gradient-ink {
+    background:
+      linear-gradient(0deg, hsl(var(--navy-900) / 0.68), hsl(var(--navy-900) / 0.68)),
+      var(--gradient-brand);
+  }
   .bg-aurora {
     background: var(--gradient-aurora);
   }
@@ -475,7 +483,9 @@
   line-clamp: 2;
   overflow: hidden;
 }
-.smx-pcol { @apply border-l border-border; min-width: 5.75rem; max-width: 7rem; }
+/* Platform/runtime columns hold a readable minimum width so several added
+   platforms never compress; past the available width the matrix scrolls. */
+.smx-pcol { @apply border-l border-border; min-width: 10rem; }
 .smx-acol { min-width: 3.25rem; }
 /* Tie the Apache release columns to the site's blue accent so the header band
    reads as part of the brand, not a flat grey box. */
@@ -516,5 +526,5 @@ button.smx-c { @apply cursor-pointer outline-none focus-visible:ring-2 focus-vis
 /* A neutral in-cell badge: a translucent pill that reads on any status colour
    without being a colour itself. One provenance and one caveat badge may show. */
 .smx-cellmark { @apply rounded-sm bg-black/15 px-0.5 text-[0.55rem] font-bold leading-[1.1] dark:bg-white/25; }
-.smx-mark { @apply inline-flex items-center gap-1 rounded-full border border-border bg-background px-1.5 py-0.5 text-[0.65rem] font-medium text-foreground; }
+.smx-mark { @apply inline-flex items-center gap-1 rounded-full border border-border bg-background px-1.5 py-0.5 text-[0.65rem] font-medium text-muted-foreground; }
 .smx-mark-glyph { @apply font-bold text-muted-foreground; }
