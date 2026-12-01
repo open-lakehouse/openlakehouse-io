@@ -483,7 +483,9 @@
   line-clamp: 2;
   overflow: hidden;
 }
-.smx-pcol { @apply border-l border-border; min-width: 5.75rem; max-width: 7rem; }
+/* Platform/runtime columns hold a readable minimum width so several added
+   platforms never compress; past the available width the matrix scrolls. */
+.smx-pcol { @apply border-l border-border; min-width: 10rem; }
 .smx-acol { min-width: 3.25rem; }
 /* Tie the Apache release columns to the site's blue accent so the header band
    reads as part of the brand, not a flat grey box. */

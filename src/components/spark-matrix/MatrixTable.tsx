@@ -650,7 +650,7 @@ export function MatrixTable() {
             </div>
           </aside>
         ) : null}
-        <div className="smx-scroll w-fit max-w-full">
+        <div className="smx-scroll w-max max-w-none">
           <table className="smx" onClick={onTableClick} onMouseOver={onTableOver} onMouseLeave={dropTip}>
           <caption className="sr-only">
             Apache Spark features (rows) across managed Spark services (columns), each at its newest generally available
