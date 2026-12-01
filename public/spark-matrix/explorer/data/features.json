@@ -636,7 +636,7 @@
    "id": "connect-checkpoint",
    "title": "checkpoint() and localCheckpoint() over Connect",
    "category": "connect",
-   "summary": "Truncate lineage from a Connect client (CheckpointCommand).",
+   "summary": "Save a DataFrame's results as a checkpoint from a Connect client to shorten its lineage (CheckpointCommand).",
    "since": "4.0.0",
    "in": [
     "4.0.0",
@@ -818,7 +818,7 @@
    "id": "connect-chunked-results",
    "title": "Chunked Arrow results",
    "category": "connect",
-   "summary": "The server splits large Arrow result batches into chunks of bounded size, so big collects do not fail on message limits.",
+   "summary": "The server sends large batches of query results in smaller Arrow chunks to stay within the message size limit.",
    "since": "4.1.0",
    "in": [
     "4.1.0",
@@ -1585,7 +1585,7 @@
    "id": "pipelines-python",
    "title": "Pipelines Python API",
    "category": "pipelines",
-   "summary": "Decorators (@dp.materialized_view, @dp.table, @dp.append_flow, ...) in pyspark.pipelines.",
+   "summary": "Use Python decorators in pyspark.pipelines to define materialized views, tables and append flows (@dp.materialized_view, @dp.table, @dp.append_flow).",
    "since": "4.1.0",
    "in": [
     "4.1.0",
@@ -1614,7 +1614,7 @@
    "id": "pipelines-sql",
    "title": "Pipelines SQL (materialized views, streaming tables, flows)",
    "category": "pipelines",
-   "summary": "CREATE MATERIALIZED VIEW, CREATE STREAMING TABLE and CREATE FLOW ... AS INSERT INTO inside a pipeline.",
+   "summary": "Use SQL in a pipeline to define materialized views, streaming tables and flows that insert rows into tables (CREATE MATERIALIZED VIEW, CREATE STREAMING TABLE, CREATE FLOW ... AS INSERT INTO).",
    "since": "4.1.0",
    "in": [
     "4.1.0",
@@ -2046,7 +2046,7 @@
    "id": "sql-cursors",
    "title": "Cursors in SQL scripts",
    "category": "sql",
-   "summary": "DECLARE CURSOR, OPEN, FETCH and CLOSE inside SQL scripts.",
+   "summary": "Open a query result and fetch its rows one at a time inside a SQL script (DECLARE ... CURSOR, OPEN, FETCH, CLOSE).",
    "since": "4.2.0",
    "in": [
     "4.2.0",
@@ -2104,7 +2104,7 @@
    "id": "session-variables",
    "title": "Session variables",
    "category": "sql",
-   "summary": "DECLARE VARIABLE, SET VAR and DROP TEMPORARY VARIABLE.",
+   "summary": "Create, set and drop temporary variables in a SQL session (DECLARE VARIABLE, SET VAR, DROP TEMPORARY VARIABLE).",
    "since": "4.0.0",
    "in": [
     "4.0.0",
@@ -2199,7 +2199,7 @@
    "id": "parameter-markers",
    "title": "Parameterized queries",
    "category": "sql",
-   "summary": "Named (:name) and positional (?) parameter markers in spark.sql(query, args).",
+   "summary": "Pass values into a SQL query with named (:name) or positional (?) placeholders in spark.sql(query, args).",
    "since": "3.4.0",
    "in": [
     "3.4.0",
@@ -2267,7 +2267,7 @@
    "id": "stored-procedures",
    "title": "Stored procedures (CALL)",
    "category": "sql",
-   "summary": "CALL catalog procedures, DESCRIBE PROCEDURE and SHOW PROCEDURES.",
+   "summary": "Run stored procedures from a catalog (CALL) and, starting in Spark 4.1, use SQL to list them or see their details (SHOW PROCEDURES, DESCRIBE PROCEDURE).",
    "since": "4.0.0",
    "in": [
     "4.0.0",
@@ -2521,7 +2521,7 @@
    "id": "unnest",
    "title": "ANSI UNNEST",
    "category": "sql",
-   "summary": "UNNEST arrays in the FROM clause.",
+   "summary": "Expand an array into one row per element with UNNEST in the FROM clause.",
    "since": "4.3.0",
    "in": [
     "4.3.0"
@@ -3481,7 +3481,7 @@
    "id": "geospatial",
    "title": "GEOMETRY and GEOGRAPHY types",
    "category": "types",
-   "summary": "Native geospatial types with ST_ functions.",
+   "summary": "Store shapes and locations using Spark's native types and work with them using ST_ functions.",
    "since": "4.1.0",
    "in": [
     "4.1.0",
@@ -3876,7 +3876,7 @@
    "id": "lateral-join-api",
    "title": "DataFrame.lateralJoin",
    "category": "python",
-   "summary": "Lateral joins from the DataFrame API.",
+   "summary": "Join each row of a DataFrame to the results of a query that can use values from that row (using lateralJoin in the DataFrame API).",
    "since": "4.0.0",
    "in": [
     "4.0.0",
@@ -4454,7 +4454,7 @@
    "id": "sql-udf",
    "title": "SQL user-defined functions",
    "category": "udf",
-   "summary": "CREATE FUNCTION ... RETURN <expr or query>, scalar and table SQL UDFs.",
+   "summary": "Use CREATE FUNCTION to define a SQL function that returns a single value or a table (scalar and table SQL UDFs). Use RETURN with a query or, for scalar functions, an expression.",
    "since": "4.0.0",
    "in": [
     "4.0.0",
@@ -4547,7 +4547,7 @@
    "id": "apply-in-arrow",
    "title": "applyInArrow / mapInArrow",
    "category": "udf",
-   "summary": "Grouped and partition-wise Python functions over pyarrow batches.",
+   "summary": "Run a Python function on each group or partition of data using PyArrow batches.",
    "since": "4.0.0",
    "in": [
     "4.0.0",
