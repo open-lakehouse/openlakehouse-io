@@ -524,5 +524,5 @@ button.smx-c { @apply cursor-pointer outline-none focus-visible:ring-2 focus-vis
 /* A neutral in-cell badge: a translucent pill that reads on any status colour
    without being a colour itself. One provenance and one caveat badge may show. */
 .smx-cellmark { @apply rounded-sm bg-black/15 px-0.5 text-[0.55rem] font-bold leading-[1.1] dark:bg-white/25; }
-.smx-mark { @apply inline-flex items-center gap-1 rounded-full border border-border bg-background px-1.5 py-0.5 text-[0.65rem] font-medium text-foreground; }
+.smx-mark { @apply inline-flex items-center gap-1 rounded-full border border-border bg-background px-1.5 py-0.5 text-[0.65rem] font-medium text-muted-foreground; }
 .smx-mark-glyph { @apply font-bold text-muted-foreground; }
