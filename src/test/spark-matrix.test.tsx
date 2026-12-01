@@ -43,8 +43,7 @@ describe("MatrixTable", () => {
     const { container } = render(<MatrixTable />);
     const p = SHOWN_PLATFORMS[0];
 
-    // Additive default: open the side panel, add the first service, then compare it.
-    fireEvent.click(screen.getByRole("button", { name: /add platforms to compare/i }));
+    // Additive default: the side panel is open on load; add the first service, then compare it.
     const panel = screen.getByRole("complementary", { name: /add platforms to compare/i });
     fireEvent.click(within(panel).getByRole("checkbox", { name: p.name }));
 
