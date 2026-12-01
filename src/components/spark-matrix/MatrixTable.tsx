@@ -12,37 +12,40 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import {
   APACHE_MINORS,
   CATEGORIES,
-  LEVELS,
   LEVEL_META,
+  MARKERS,
+  MARKER_META,
   SHOWN_PLATFORMS,
+  STATUSES,
+  STATUS_META,
   apacheLevel,
+  byCurrency,
   cellFor,
   defaultRuntime,
   features,
   hasIt,
   humanize,
+  markersOf,
   shortName,
   shortUrl,
+  statusOf,
   vendorCell,
   vendorRows,
   type CellInfo,
   type Claim,
   type Feature,
   type Level,
+  type Marker,
   type Platform,
   type Runtime,
 } from "@/lib/spark-matrix";
 
 const VENDOR_ROWS = vendorRows(SHOWN_PLATFORMS);
 
-/** Alphabetical by vendor, then by platform name, so the panel and the matrix
- *  columns share one order. Apache is not in this set; it stays pinned first. */
-const byVendorPlatform = (a: Platform, b: Platform) =>
-  a.vendor.localeCompare(b.vendor, undefined, { sensitivity: "base" }) ||
-  a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
-
-/** Platforms offered in the picker, grouped by vendor. Vendors are listed
- *  alphabetically, and the platforms within each vendor alphabetically too. */
+/** Platforms offered in the picker, grouped by vendor. Both the vendor groups
+ *  and the platforms within each are ordered by version currency, most current
+ *  first, so the panel follows the same order as the matrix columns. Apache is
+ *  not in this set; it stays pinned first. */
 const PLATFORMS_BY_VENDOR: { vendor: string; items: Platform[] }[] = (() => {
   const groups: { vendor: string; items: Platform[] }[] = [];
   for (const p of SHOWN_PLATFORMS) {
@@ -50,8 +53,9 @@ const PLATFORMS_BY_VENDOR: { vendor: string; items: Platform[] }[] = (() => {
     if (g) g.items.push(p);
     else groups.push({ vendor: p.vendor, items: [p] });
   }
-  groups.sort((a, b) => a.vendor.localeCompare(b.vendor, undefined, { sensitivity: "base" }));
-  for (const g of groups) g.items.sort(byVendorPlatform);
+  for (const g of groups) g.items.sort(byCurrency);
+  // SHOWN_PLATFORMS is already most-current first, so the first time a vendor
+  // appears is its most-current platform: that fixes the group order too.
   return groups;
 })();
 
@@ -99,7 +103,6 @@ const runtimeShort = (r?: Runtime) =>
 const verKey = (v: string | null) => (v ?? "0").split(".").map((n) => n.padStart(3, "0")).join(".");
 /** Newest Apache release first, so a runtime's missing features sit at the top of each category. */
 const bySinceDesc = (a: Feature, b: Feature) => verKey(b.since).localeCompare(verKey(a.since));
-const minorOf = (v: string | null) => (v ? v.split(".").slice(0, 2).join(".") : "");
 const LATEST_MINOR = APACHE_MINORS[0];
 /** Spark features in the newest Apache release line that this runtime does not have. */
 const missingFromLatest = (p: Platform, runtimeId: string | undefined) =>
@@ -111,18 +114,52 @@ function matches(text: string, q: string) {
   return !q || text.toLowerCase().includes(q.toLowerCase());
 }
 
-export function Legend() {
+/** A small inline chip for a marker, used in the legend, the hover card and the
+ *  detail sheet. Markers are never a colour; they read as neutral badges. */
+function MarkerChip({ marker }: { marker: Marker }) {
+  const m = MARKER_META[marker];
   return (
-    <ul className="flex flex-wrap gap-x-4 gap-y-2 text-xs" aria-label="Legend">
-      {LEVELS.map((l) => (
-        <li key={l.level} className="flex items-center gap-1.5">
-          <span className={`smx-c smx-${l.level} !h-5 !w-7 !min-w-0`} aria-hidden="true">
-            {l.short}
-          </span>
-          <span className="font-medium">{l.label}</span>
+    <span className="smx-mark" aria-hidden="true">
+      {m.cell ? <span className="smx-mark-glyph">{m.cell}</span> : null}
+      {m.label}
+    </span>
+  );
+}
+
+export function Legend() {
+  const provenance = MARKERS.filter((m) => m.kind === "provenance");
+  const caveats = MARKERS.filter((m) => m.kind === "caveat");
+  return (
+    <div className="space-y-2 text-xs">
+      {/* The four statuses are the colour key: one per cell. */}
+      <ul className="flex flex-wrap gap-x-4 gap-y-2" aria-label="Status (cell colour)">
+        {STATUSES.map((s) => (
+          <li key={s.status} className="flex items-center gap-1.5">
+            <span className={`smx-c smx-${s.status} !h-5 !w-7 !min-w-0`} aria-hidden="true">
+              {s.short}
+            </span>
+            <span className="font-medium">{s.label}</span>
+          </li>
+        ))}
+      </ul>
+      {/* Markers are independent of colour: provenance and caveats shown as badges. */}
+      <ul className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground" aria-label="Markers">
+        <li className="font-medium text-foreground">Markers:</li>
+        {provenance.map((m) => (
+          <li key={m.marker}>
+            <MarkerChip marker={m.marker} />
+          </li>
+        ))}
+        <li aria-hidden="true" className="text-border">
+          |
         </li>
-      ))}
-    </ul>
+        {caveats.map((m) => (
+          <li key={m.marker}>
+            <MarkerChip marker={m.marker} />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -244,9 +281,9 @@ export function MatrixTable() {
   const cols = selected
     .map((id) => SHOWN_PLATFORMS.find((p) => p.id === id))
     .filter((p): p is Platform => Boolean(p))
-    // Columns appear alphabetically by vendor then platform, matching the panel,
+    // Columns appear by version currency, most current first, matching the panel,
     // regardless of the order the reader added them.
-    .sort(byVendorPlatform);
+    .sort(byCurrency);
   const colRuntimes = cols.map(runtimeOf);
   const nCols = 1 + APACHE_MINORS.length + cols.length;
 
@@ -363,12 +400,26 @@ export function MatrixTable() {
   };
 
   const cellButton = (level: Level, data: Record<string, string>, since?: string | null) => {
-    const m = LEVEL_META[level];
-    const needs = level === "absent" && since ? `${minorOf(since)}+` : null;
+    const status = statusOf(level);
+    const s = STATUS_META[status];
+    const marks = markersOf(level);
+    const glyphMarks = marks.filter((m) => MARKER_META[m].cell);
+    const absentSince = level === "absent" && since ? ` Added in Apache Spark ${since}.` : "";
     return (
-      <button type="button" className={`smx-c smx-${level}`} {...data}>
-        <span aria-hidden="true">{needs ?? m.short}</span>
-        <span className="sr-only">{needs ? `${m.label}: added in Apache Spark ${since}` : m.label}</span>
+      <button type="button" className={`smx-c smx-${status}`} {...data}>
+        <span aria-hidden="true" className="inline-flex items-center justify-center gap-0.5">
+          <span>{s.short}</span>
+          {glyphMarks.map((m) => (
+            <span key={m} className="smx-cellmark">
+              {MARKER_META[m].cell}
+            </span>
+          ))}
+        </span>
+        <span className="sr-only">
+          {s.label}
+          {marks.length ? `. ${marks.map((m) => MARKER_META[m].label).join(", ")}` : ""}
+          {absentSince}
+        </span>
       </button>
     );
   };
@@ -389,9 +440,9 @@ export function MatrixTable() {
           className="h-8 rounded-md border border-input bg-background px-2 text-xs"
           value={category}
           onChange={(e) => setCategory(e.target.value)}
-          aria-label="Feature category"
+          aria-label="Feature capability"
         >
-          <option value="all">All categories</option>
+          <option value="all">All capabilities</option>
           {CATEGORIES.map((c) => (
             <option key={c.id} value={c.id}>
               {c.title}
@@ -682,10 +733,10 @@ export function MatrixTable() {
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
-        The Apache Spark release columns are sorted newest first. Added services follow alphabetically by vendor, each
-        shown at its newest generally available runtime; change the runtime from the panel or the column's Change runtime
-        link. A <span className="font-mono">*</span> marks a Spark version the vendor states through a paired product.
-        Select a cell for its source.
+        The Apache Spark release columns are sorted newest first. Added services follow by how current their newest
+        supported Spark version is, most current first, each shown at its newest generally available runtime; change the
+        runtime from the panel or the column's Change runtime link. A <span className="font-mono">*</span> marks a Spark
+        version the vendor states through a paired product. Select a cell for its source.
       </p>
 
       {tip && (
@@ -698,12 +749,21 @@ export function MatrixTable() {
         >
           <p className="font-semibold">{tip.heading}</p>
           {tip.level && (
-            <p className="mt-1 flex items-center gap-1.5">
-              <span className={`smx-c smx-${tip.level} !h-4 !w-6 !min-w-0`} aria-hidden="true">
-                {LEVEL_META[tip.level].short.replace("4.3+", "")}
-              </span>
-              {LEVEL_META[tip.level].label}
-            </p>
+            <div className="mt-1 space-y-1">
+              <p className="flex items-center gap-1.5">
+                <span className={`smx-c smx-${statusOf(tip.level)} !h-4 !w-6 !min-w-0`} aria-hidden="true">
+                  {STATUS_META[statusOf(tip.level)].short}
+                </span>
+                {STATUS_META[statusOf(tip.level)].label}
+              </p>
+              {markersOf(tip.level).length > 0 && (
+                <p className="flex flex-wrap items-center gap-1">
+                  {markersOf(tip.level).map((m) => (
+                    <MarkerChip key={m} marker={m} />
+                  ))}
+                </p>
+              )}
+            </div>
           )}
           {tip.text && <p className="mt-1 text-muted-foreground">{tip.text}</p>}
           {tip.quote && <blockquote className="mt-1.5 border-l-2 border-primary pl-2 italic">"{tip.quote}"</blockquote>}
@@ -733,7 +793,10 @@ export function MatrixTable() {
 
 function CellDetails({ sel }: { sel: Selection }) {
   const { feature: f, platform: p, runtime: r, level, claims } = sel;
-  const m = LEVEL_META[level];
+  const status = statusOf(level);
+  const s = STATUS_META[status];
+  const marks = markersOf(level);
+  const lm = LEVEL_META[level];
   const where = p ? `${p.name}, ${runtimeLabel(r)}` : `Apache Spark ${sel.apacheMinor}`;
   const link = "break-all text-primary underline underline-offset-2 hover:no-underline";
   return (
@@ -742,8 +805,13 @@ function CellDetails({ sel }: { sel: Selection }) {
         <p className="text-xs uppercase tracking-wide text-muted-foreground">{where}</p>
         <SheetTitle>{sel.title}</SheetTitle>
         <SheetDescription className="flex flex-col gap-2 sm:items-start">
-          <span className={`smx-c smx-${level} !w-auto px-2`}>{m.label}</span>
-          <span>{m.meaning}</span>
+          <span className="flex flex-wrap items-center gap-2">
+            <span className={`smx-c smx-${status} !w-auto px-2`}>{s.label}</span>
+            {marks.map((mk) => (
+              <MarkerChip key={mk} marker={mk} />
+            ))}
+          </span>
+          <span>{lm.meaning}</span>
         </SheetDescription>
       </SheetHeader>
 

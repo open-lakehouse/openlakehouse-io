@@ -140,6 +140,84 @@ export function hasIt(level: Level): boolean {
     level === "preview" || level === "off-by-default";
 }
 
+// ---------- Status and markers (display layer) ----------
+// The cell colour is driven by one of four statuses. Finer provenance and
+// caveats travel as independent markers, shown in the legend, the hover card and
+// the cell detail, never as a colour. The ten evidence levels above are
+// unchanged: they still drive the detail sheet's wording, the llms.txt summary
+// and the underlying data. Status and markers are a display projection of a
+// level; no per-cell data changes.
+
+export type Status = "available" | "partial" | "unavailable" | "unknown";
+
+/** The four statuses, in legend order. `short` is the glyph shown in a cell. */
+export const STATUSES: { status: Status; label: string; short: string; meaning: string }[] = [
+  { status: "available", label: "Available", short: "✓",
+    meaning: "The feature works on this runtime: the vendor documents it, or the runtime's Apache Spark release includes it." },
+  { status: "partial", label: "Partial", short: "~",
+    meaning: "Available with documented limits, or available but turned off by default." },
+  { status: "unavailable", label: "Not available", short: "✗",
+    meaning: "The vendor documents it as unsupported, or the runtime's Apache Spark release predates the feature. The cell detail gives the specific reason." },
+  { status: "unknown", label: "Unknown", short: "?",
+    meaning: "The vendor documents nothing either way and the runtime's Apache Spark base is not stated." },
+];
+
+export const STATUS_META: Record<Status, (typeof STATUSES)[number]> = Object.fromEntries(
+  STATUSES.map((s) => [s.status, s]),
+) as Record<Status, (typeof STATUSES)[number]>;
+
+/** Which status's colour a level paints the cell with. */
+const STATUS_OF: Record<Level, Status> = {
+  documented: "available",
+  ahead: "available",
+  inherited: "available",
+  preview: "available",
+  partial: "partial",
+  "off-by-default": "partial",
+  unsupported: "unavailable",
+  absent: "unavailable",
+  undocumented: "unknown",
+  unknown: "unknown",
+};
+
+export function statusOf(level: Level): Status {
+  return STATUS_OF[level];
+}
+
+export type Marker = "in-oss" | "vendor-documented" | "ahead" | "experimental" | "off-by-default";
+
+/** Independent markers. `kind` groups them in the legend; `cell` is the glyph
+ *  shown inline in a cell, or null when the marker shows only in the hover card,
+ *  the detail sheet and the legend. */
+export const MARKERS: { marker: Marker; label: string; kind: "provenance" | "caveat"; cell: string | null; meaning: string }[] = [
+  { marker: "in-oss", label: "In OSS", kind: "provenance", cell: null,
+    meaning: "The runtime's Apache Spark release contains the feature, verified in Spark's source at that release. The vendor documents nothing either way." },
+  { marker: "vendor-documented", label: "Vendor-documented", kind: "provenance", cell: null,
+    meaning: "The vendor's own documentation states the feature is supported on this runtime, with a quotation." },
+  { marker: "ahead", label: "Ahead", kind: "provenance", cell: "+",
+    meaning: "The vendor documents the feature on a runtime whose Apache Spark base does not have it yet (a backport or vendor build)." },
+  { marker: "experimental", label: "Experimental", kind: "caveat", cell: "β",
+    meaning: "Documented as experimental, preview or beta on this runtime." },
+  { marker: "off-by-default", label: "Off by default", kind: "caveat", cell: "○",
+    meaning: "Available, but the vendor turns it off by default (for example ANSI mode)." },
+];
+
+export const MARKER_META: Record<Marker, (typeof MARKERS)[number]> = Object.fromEntries(
+  MARKERS.map((m) => [m.marker, m]),
+) as Record<Marker, (typeof MARKERS)[number]>;
+
+const MARKERS_OF: Partial<Record<Level, Marker[]>> = {
+  inherited: ["in-oss"],
+  documented: ["vendor-documented"],
+  ahead: ["ahead"],
+  preview: ["experimental"],
+  "off-by-default": ["off-by-default"],
+};
+
+export function markersOf(level: Level): Marker[] {
+  return MARKERS_OF[level] ?? [];
+}
+
 // ---------- Versions ----------
 
 export function vparts(v: string | undefined | null): number[] {
@@ -174,6 +252,27 @@ export function defaultRuntime(p: Platform): Runtime | undefined {
 /** Every runtime of the platform is end of life or deprecated. */
 export function isRetired(p: Platform): boolean {
   return !p.runtimes.some((r) => r.status !== "eol" && r.status !== "deprecated");
+}
+
+/** The newest Apache Spark base among a platform's supported (not EOL or
+ *  deprecated) runtimes, falling back to any runtime with a known base. This is
+ *  how current the platform is: the basis of the version-currency ordering. */
+export function latestSupportedSparkBase(p: Platform): string | undefined {
+  const withBase = p.runtimes.filter((r) => r.spark_base);
+  const supported = withBase.filter((r) => r.status !== "eol" && r.status !== "deprecated");
+  const pool = supported.length ? supported : withBase;
+  return pool.map((r) => r.spark_base!).sort(vcmp).at(-1);
+}
+
+/** Version-currency comparator: the platform whose newest supported Spark base is
+ *  closest to the latest Apache release first, the most trailing last, tie-broken
+ *  alphabetically. Apache Spark itself is not in this set; it stays pinned ahead
+ *  of every platform. Derived from the data, never a hardcoded vendor list. */
+export function byCurrency(a: Platform, b: Platform): number {
+  return (
+    vcmp(latestSupportedSparkBase(b), latestSupportedSparkBase(a)) ||
+    a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+  );
 }
 
 // ---------- Cells ----------
@@ -273,10 +372,9 @@ export function shortUrl(u: string): string {
 /** The newest Apache Spark feature lines, newest first (the Apache columns). */
 export const APACHE_MINORS: string[] = [...new Set(meta.versions.map(minor))].sort((a, b) => vcmp(b, a)).slice(0, 5);
 
-/** Platforms shown as columns: not retired, newest Spark base first, as the viewer's default. */
-export const SHOWN_PLATFORMS: Platform[] = platforms
-  .filter((p) => !isRetired(p))
-  .sort((a, b) => vcmp(defaultRuntime(b)?.spark_base, defaultRuntime(a)?.spark_base) || a.name.localeCompare(b.name));
+/** Platforms shown as columns: not retired, ordered by version currency, most
+ *  current first (Apache columns stay pinned ahead of them). */
+export const SHOWN_PLATFORMS: Platform[] = platforms.filter((p) => !isRetired(p)).sort(byCurrency);
 
 export const RETIRED_PLATFORMS: Platform[] = platforms.filter(isRetired);
 
