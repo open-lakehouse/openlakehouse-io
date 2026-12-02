@@ -500,23 +500,17 @@ export function MatrixTable() {
   const cellButton = (level: Level, column: Column, data: Record<string, string>, since?: string | null) => {
     const status = statusOf(level);
     const s = STATUS_META[status];
-    // The in-OSS provenance marker is dropped from the cell glyph (and its
-    // screen-reader text); it stays in the cell detail and the legend.
-    const marks = markersOf(level, column).filter((m) => m !== "in-oss");
+    // The cell shows only its status glyph and colour. Every provenance and
+    // caveat marker is dropped from the cell render (and its screen-reader text);
+    // the markers stay in the cell detail and the legend.
     const absentSince = level === "absent" && since ? ` Added in Apache Spark ${since}.` : "";
     return (
       <button type="button" className={`smx-c smx-${status}`} {...data}>
         <span aria-hidden="true" className="inline-flex items-center justify-center gap-0.5">
           <span>{s.short}</span>
-          {marks.map((m) => (
-            <span key={m} className="smx-cellmark">
-              {MARKER_META[m].cell}
-            </span>
-          ))}
         </span>
         <span className="sr-only">
           {s.label}
-          {marks.length ? `. ${marks.map((m) => MARKER_META[m].label).join(", ")}` : ""}
           {absentSince}
         </span>
       </button>
@@ -891,15 +885,6 @@ export function MatrixTable() {
                 </span>
                 {STATUS_META[statusOf(tip.level)].label}
               </p>
-              {markersOf(tip.level, tip.column ?? "vendor").filter((m) => m !== "in-oss").length > 0 && (
-                <p className="flex flex-wrap items-center gap-1">
-                  {markersOf(tip.level, tip.column ?? "vendor")
-                    .filter((m) => m !== "in-oss")
-                    .map((m) => (
-                      <MarkerChip key={m} marker={m} />
-                    ))}
-                </p>
-              )}
             </div>
           )}
           {tip.text && <p className="mt-1 text-muted-foreground">{tip.text}</p>}
