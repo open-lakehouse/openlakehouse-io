@@ -19,7 +19,6 @@ import {
   TABLE_META_DESCRIPTION,
   TABLE_PATH,
   TABLE_TITLE,
-  TAGLINE,
   TITLE,
 } from "@/content/spark-matrix";
 
@@ -97,9 +96,13 @@ const SparkMatrixTable = () => (
             <ArrowLeft className="h-4 w-4" /> {TITLE}
           </Link>
           <p className="text-sm font-medium uppercase tracking-widest text-white/90">Open Lakehouse project</p>
-          <h1 className="mt-2 text-4xl md:text-5xl font-bold tracking-tight text-white">{TITLE}: the comparison table</h1>
-          <p className="mt-3 text-lg md:text-xl text-white/90 max-w-3xl">{TAGLINE}</p>
-          <p className="mt-3 text-base text-white/90 max-w-3xl">{DESCRIPTION}</p>
+          <h1 className="mt-2 text-5xl md:text-6xl font-bold tracking-tighter text-white">
+            <span className="text-yellow-300">{TITLE}</span>: the comparison table
+          </h1>
+          <p className="mt-4 text-lg md:text-xl text-white/90 max-w-3xl">
+            Which Apache Spark features each managed platform supports, and on which runtime, with every cell traced to
+            a primary source. Start from Apache Spark and add the platforms you want to compare.
+          </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <a
               href={EXPLORER_PATH}
