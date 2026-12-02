@@ -127,23 +127,19 @@ const SparkMatrixTable = () => (
       </section>
 
       <section id="matrix" aria-labelledby="matrix-heading" className="container scroll-mt-20 py-8 md:py-12">
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
-          <div className="max-w-3xl">
-            <h2 id="matrix-heading" className="text-2xl md:text-3xl font-bold tracking-tight">
-              Apache Spark features by managed Spark service
-            </h2>
-            <p className="mt-3 text-base leading-relaxed text-foreground">
-              {SPARK_FEATURES.length} Apache Spark features and the vendor capabilities around them, across{" "}
-              {SHOWN_PLATFORMS.length} managed Spark services at their newest generally available runtime, next to Apache
-              Spark {APACHE_LATEST} and earlier releases. Add the platforms you care about, then select a cell for the
-              vendor quotation or the Apache source behind it.
-            </p>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            Data build{" "}
-            <time dateTime={DATA_GENERATED} className="font-semibold text-foreground">
-              {DATA_GENERATED}
-            </time>
+        <div className="mb-5 max-w-3xl">
+          <h2 id="matrix-heading" className="text-2xl md:text-3xl font-bold tracking-tight">
+            Apache Spark features by managed Spark service
+          </h2>
+          <p className="mt-3 text-base leading-relaxed text-foreground">
+            {SPARK_FEATURES.length} Apache Spark features and the vendor capabilities around them, across{" "}
+            {SHOWN_PLATFORMS.length} managed Spark services at their newest generally available runtime, next to Apache
+            Spark {APACHE_LATEST} and earlier releases. Add the platforms you care about, then select a cell for the
+            vendor quotation or the Apache source behind it.
+          </p>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Apache Spark {APACHE_LATEST} · {SPARK_FEATURES.length} features · {SHOWN_PLATFORMS.length} platforms · Last
+            updated <time dateTime={DATA_GENERATED}>{DATA_GENERATED}</time>
           </p>
         </div>
         <MatrixTable />

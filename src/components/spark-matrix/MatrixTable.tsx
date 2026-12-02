@@ -7,7 +7,7 @@
 // (feature row) and are handled by one click listener on the table, which
 // keeps the prerendered markup small.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { ChevronDown, Plus, Search, X } from "lucide-react";
+import { ChevronDown, Menu, Search, X } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
   APACHE_MINORS,
@@ -47,6 +47,19 @@ const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffec
 
 const VENDOR_ROWS = vendorRows(SHOWN_PLATFORMS);
 
+/** How many tracked features sit in each category, for the Capabilities filter
+ *  counts in the rail. Static: the data does not change at runtime. */
+const CATEGORY_COUNTS: Record<string, number> = (() => {
+  const m: Record<string, number> = {};
+  for (const f of features) m[f.category] = (m[f.category] ?? 0) + 1;
+  return m;
+})();
+const TOTAL_FEATURES = features.length;
+
+/** Link styling shared by the cell detail, the feature detail and the reused
+ *  Apache-evidence sub-render. */
+const LINK = "break-all text-primary underline underline-offset-2 hover:no-underline";
+
 /** Platforms offered in the picker, grouped by vendor. Both the vendor groups
  *  and the platforms within each are ordered by version currency, most current
  *  first, so the panel follows the same order as the matrix columns. Apache is
@@ -73,6 +86,9 @@ interface Selection {
   level: Level;
   claims: Claim[];
   via?: string;
+  /** A feature-name click opens a feature-only detail (no platform, no Apache
+   *  column): the richest surface for a single feature. */
+  featureOnly?: boolean;
 }
 
 interface Tip {
@@ -93,6 +109,13 @@ interface Tip {
 }
 
 const clip = (t: string, n = 220) => (t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t);
+
+/** The first sentence of a summary, used for the feature detail's default-behaviour
+ *  note so the stated default is shown in full, not truncated. */
+const firstSentence = (s: string) => {
+  const m = s.match(/^.*?[.!?](\s|$)/);
+  return (m ? m[0] : s).trim();
+};
 
 const runtimeLabel = (r?: Runtime) => (r ? r.label.replace(/\s*\(.*\)$/, "") : "No runtime");
 
@@ -272,7 +295,18 @@ export function MatrixTable() {
     el?.focus();
     setFocusPlatform(null);
   }, [panelOpen, focusPlatform]);
-  const [category, setCategory] = useState("all");
+  // The Capabilities filter is multi-select: the reader ticks any number of
+  // categories and the matrix shows features in ANY of them (OR). An empty set
+  // means no filter, so every capability shows.
+  const [cats, setCats] = useState<string[]>([]);
+  const toggleCat = (id: string) => setCats((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  // The Capabilities filter and the vendor groups are collapsible accordions in
+  // the rail. Capabilities opens expanded so the category counts prerender; a
+  // vendor group is expanded unless its entry here is explicitly false.
+  const [capsOpen, setCapsOpen] = useState(true);
+  const [collapsedVendors, setCollapsedVendors] = useState<Record<string, boolean>>({});
+  const vendorOpen = (v: string) => !collapsedVendors[v];
+  const toggleVendor = (v: string) => setCollapsedVendors((s) => ({ ...s, [v]: !s[v] }));
   const [q, setQ] = useState("");
   const [onlyDiff, setOnlyDiff] = useState(false);
   const [picked, setPicked] = useState<Record<string, string>>({});
@@ -343,12 +377,12 @@ export function MatrixTable() {
 
   const rows = useMemo(() => {
     const list = features.filter(
-      (f) => (category === "all" || f.category === category) && (matches(f.title, q) || matches(f.summary, q)),
+      (f) => (cats.length === 0 || cats.includes(f.category)) && (matches(f.title, q) || matches(f.summary, q)),
     );
     return [...list].sort(bySinceDesc).map((f) => ({ f, cells: cols.map((p, i) => cellFor(p, colRuntimes[i]?.id, f)) }));
     // colRuntimes is derived from cols and picked.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [category, q, selected, picked]);
+  }, [cats, q, selected, picked]);
 
   // "Only rows where services differ" needs at least two service columns.
   const canDiff = cols.length >= 2;
@@ -359,7 +393,7 @@ export function MatrixTable() {
           return got.some(Boolean) && got.some((x) => !x);
         })
       : rows;
-  const vendor = category === "all" || category === "platform" ? VENDOR_ROWS.filter((v) => matches(v.title, q)) : [];
+  const vendor = cats.length === 0 || cats.includes("platform") ? VENDOR_ROWS.filter((v) => matches(v.title, q)) : [];
   const sparkVisible = visible.filter((r) => !r.f.vendor_only);
 
   const addPlatform = (id: string) => setSelected((s) => (s.includes(id) ? s : [...s, id]));
@@ -367,6 +401,14 @@ export function MatrixTable() {
   const setRuntime = (pid: string, rid: string) => setPicked((prev) => ({ ...prev, [pid]: rid }));
 
   const onTableClick = (e: MouseEvent<HTMLTableElement>) => {
+    // A click on a feature name opens the feature-only detail, the richest
+    // single-feature surface, independent of any column.
+    const featBtn = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-feat-open]");
+    if (featBtn) {
+      const f = features.find((x) => x.id === featBtn.dataset.featOpen);
+      if (f) setSel({ title: f.title, feature: f, featureOnly: true, level: apacheLevel(f, LATEST_MINOR), claims: [] });
+      return;
+    }
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-f]");
     if (!btn) return;
     const fid = btn.dataset.f!;
@@ -458,7 +500,9 @@ export function MatrixTable() {
   const cellButton = (level: Level, column: Column, data: Record<string, string>, since?: string | null) => {
     const status = statusOf(level);
     const s = STATUS_META[status];
-    const marks = markersOf(level, column);
+    // The in-OSS provenance marker is dropped from the cell glyph (and its
+    // screen-reader text); it stays in the cell detail and the legend.
+    const marks = markersOf(level, column).filter((m) => m !== "in-oss");
     const absentSince = level === "absent" && since ? ` Added in Apache Spark ${since}.` : "";
     return (
       <button type="button" className={`smx-c smx-${status}`} {...data}>
@@ -487,23 +531,13 @@ export function MatrixTable() {
           onClick={() => setPanelOpen((o) => !o)}
           aria-expanded={panelOpen}
           aria-controls="smx-platform-panel"
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+          aria-label={panelOpen ? "Hide the filter rail" : "Show the filter rail"}
+          title={panelOpen ? "Hide filters" : "Show filters"}
+          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-2.5 py-1.5 text-primary-foreground hover:bg-primary/90"
         >
-          <Plus className="h-3.5 w-3.5" /> {panelOpen ? "Hide platform panel" : "Add platforms to compare"}
+          <Menu className="h-4 w-4" aria-hidden="true" />
+          {cols.length > 0 ? <span className="text-xs font-semibold">{cols.length}</span> : null}
         </button>
-        <select
-          className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-          aria-label="Feature capability"
-        >
-          <option value="all">All capabilities</option>
-          {CATEGORIES.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.title}
-            </option>
-          ))}
-        </select>
         <label className="relative">
           <span className="sr-only">Search features</span>
           <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -550,28 +584,84 @@ export function MatrixTable() {
             className="w-full shrink-0 rounded-xl border border-border bg-card p-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:w-80 lg:overflow-y-auto"
           >
             <div className="flex items-start justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold text-foreground">Add platforms to compare</h3>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Pick the managed Spark services to show next to Apache Spark, and each one's runtime. Uncheck here,
-                  or use a column's remove control, to drop one.
-                </p>
-              </div>
+              <h3 className="text-sm font-semibold text-foreground">Filter the matrix</h3>
               <button
                 type="button"
                 onClick={() => setPanelOpen(false)}
-                aria-label="Collapse panel"
+                aria-label="Hide the filter rail"
                 className="-mr-1 -mt-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
               >
-                <X className="h-4 w-4" />
+                <Menu className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
+
+            {/* Capabilities filter: tick any number of categories, each with its
+                feature count, to narrow the matrix. None ticked shows them all. */}
+            <div className="mt-4 border-t border-border pt-4">
+              <button
+                type="button"
+                onClick={() => setCapsOpen((o) => !o)}
+                aria-expanded={capsOpen}
+                className="flex w-full items-center justify-between text-sm font-semibold text-foreground"
+              >
+                Capabilities
+                <ChevronDown className={`h-4 w-4 transition-transform ${capsOpen ? "" : "-rotate-90"}`} aria-hidden="true" />
+              </button>
+              {capsOpen ? (
+                <>
+                  <div className="mt-1 flex items-center justify-between text-[0.7rem] text-muted-foreground">
+                    <span>{cats.length ? `${cats.length} selected` : `All ${TOTAL_FEATURES}`}</span>
+                    {cats.length ? (
+                      <button type="button" onClick={() => setCats([])} className="font-medium text-primary hover:underline">
+                        Clear
+                      </button>
+                    ) : null}
+                  </div>
+                  <ul className="mt-1.5 space-y-1.5">
+                    {CATEGORIES.map((c) => {
+                      const on = cats.includes(c.id);
+                      return (
+                        <li key={c.id}>
+                          <label className="flex items-center gap-2 text-xs">
+                            <input
+                              type="checkbox"
+                              checked={on}
+                              onChange={() => toggleCat(c.id)}
+                              className="accent-[hsl(var(--primary))]"
+                            />
+                            <span className="flex-1 truncate text-foreground">{c.title}</span>
+                            <span className="shrink-0 tabular-nums text-muted-foreground">({CATEGORY_COUNTS[c.id] ?? 0})</span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              ) : null}
+            </div>
+
+            <div className="mt-4 border-t border-border pt-4">
+              <h4 className="text-sm font-semibold text-foreground">Add platforms to compare</h4>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Pick the managed Spark services to show next to Apache Spark, and each one's runtime. Uncheck here, or
+                use a column's remove control, to drop one.
+              </p>
+            </div>
             <div className="mt-4 space-y-4">
-              {PLATFORMS_BY_VENDOR.map((group) => (
+              {PLATFORMS_BY_VENDOR.map((group) => {
+                const open = vendorOpen(group.vendor);
+                return (
                 <div key={group.vendor}>
-                  <h4 className="mb-1.5 text-[0.7rem] font-semibold uppercase tracking-wide text-muted-foreground">
+                  <button
+                    type="button"
+                    onClick={() => toggleVendor(group.vendor)}
+                    aria-expanded={open}
+                    className="mb-1.5 flex w-full items-center justify-between text-[0.7rem] font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground"
+                  >
                     {group.vendor}
-                  </h4>
+                    <ChevronDown className={`h-3 w-3 transition-transform ${open ? "" : "-rotate-90"}`} aria-hidden="true" />
+                  </button>
+                  {open ? (
                   <ul className="space-y-2.5">
                     {group.items.map((p) => {
                       const on = selected.includes(p.id);
@@ -621,8 +711,10 @@ export function MatrixTable() {
                       );
                     })}
                   </ul>
+                  ) : null}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </aside>
         ) : null}
@@ -711,7 +803,9 @@ export function MatrixTable() {
                   {inCat.map(({ f, cells }) => (
                     <tr key={f.id}>
                       <th scope="row" className="smx-feat" data-feat={f.id}>
-                        <b>{f.title}</b>
+                        <button type="button" data-feat-open={f.id} className="smx-feat-name">
+                          {f.title}
+                        </button>
                         {f.vendor_only ? <small>Vendor capability</small> : null}
                         {f.summary ? <span className="smx-feat-desc">{f.summary}</span> : null}
                       </th>
@@ -797,11 +891,13 @@ export function MatrixTable() {
                 </span>
                 {STATUS_META[statusOf(tip.level)].label}
               </p>
-              {markersOf(tip.level, tip.column ?? "vendor").length > 0 && (
+              {markersOf(tip.level, tip.column ?? "vendor").filter((m) => m !== "in-oss").length > 0 && (
                 <p className="flex flex-wrap items-center gap-1">
-                  {markersOf(tip.level, tip.column ?? "vendor").map((m) => (
-                    <MarkerChip key={m} marker={m} />
-                  ))}
+                  {markersOf(tip.level, tip.column ?? "vendor")
+                    .filter((m) => m !== "in-oss")
+                    .map((m) => (
+                      <MarkerChip key={m} marker={m} />
+                    ))}
                 </p>
               )}
             </div>
@@ -832,14 +928,114 @@ export function MatrixTable() {
   );
 }
 
+/** The Apache-provenance sub-render: the feature's Apache availability, its
+ *  evidence patterns and the docs link. Reused by the per-cell detail and the
+ *  feature-only detail. `showVersions` appends the full release list to the
+ *  "since" line; `hideSummary` drops the summary when the caller already shows
+ *  it. The per-cell detail calls it with the defaults, so its output is
+ *  unchanged. */
+function ApacheEvidence({ f, showVersions = false, hideSummary = false }: { f: Feature; showVersions?: boolean; hideSummary?: boolean }) {
+  if (f.vendor_only) return null;
+  return (
+    <div>
+      <p className="font-medium">
+        In Apache Spark since {f.since ?? "never"}
+        {showVersions && f.in.length ? `; in ${f.in.join(", ")}` : ""}
+      </p>
+      {!hideSummary && <p className="mt-1 text-muted-foreground">{f.summary}</p>}
+      <ul className="mt-2 space-y-1">
+        {f.evidence.map((e, i) => (
+          <li key={i} className="flex flex-wrap items-baseline gap-x-2">
+            <span className="rounded-full border border-border px-2 text-xs">{e.kind}</span>
+            <code className="break-all font-mono text-xs">{e.pattern}</code>
+            <span className="text-xs text-muted-foreground">since {e.since ?? "n/a"}</span>
+            {e.url && (
+              <a className={LINK} href={e.url} target="_blank" rel="noreferrer">
+                source
+              </a>
+            )}
+          </li>
+        ))}
+      </ul>
+      {f.docs && (
+        <a className={`${LINK} mt-2 inline-block`} href={f.docs} target="_blank" rel="noreferrer">
+          Spark documentation
+        </a>
+      )}
+    </div>
+  );
+}
+
+/** The feature-only detail: the richest single-feature surface, independent of
+ *  any column. Opened by clicking a feature name. */
+function FeatureDetails({ f }: { f: Feature }) {
+  const cat = CATEGORIES.find((c) => c.id === f.category);
+  const configEvidence = f.evidence.filter((e) => e.kind === "config");
+  // The *-default features document an on/off-by-default behaviour; its stating
+  // sentence is the first sentence of the summary, surfaced in full here so the
+  // default is not buried in the prose.
+  const defaultSentence = f.id.endsWith("-default") ? firstSentence(f.summary) : null;
+  return (
+    <div className="space-y-4 text-sm">
+      <SheetHeader>
+        {cat && <p className="text-xs uppercase tracking-wide text-muted-foreground">{cat.title}</p>}
+        <SheetTitle>{f.title}</SheetTitle>
+        {cat && <SheetDescription>{cat.blurb}</SheetDescription>}
+      </SheetHeader>
+
+      <p>{f.summary}</p>
+
+      {defaultSentence && (
+        <div className="rounded-md border-l-4 border-primary bg-muted/50 p-3">
+          <p className="font-medium">Default behaviour</p>
+          <p className="mt-1">{defaultSentence}</p>
+        </div>
+      )}
+
+      {configEvidence.length > 0 && (
+        <div>
+          <p className="font-medium">Config</p>
+          <ul className="mt-2 space-y-1">
+            {configEvidence.map((e, i) => (
+              <li key={i} className="flex flex-wrap items-baseline gap-x-2">
+                <code className="break-all font-mono text-xs">{e.pattern}</code>
+                <span className="text-xs text-muted-foreground">since {e.since ?? "n/a"}</span>
+                {e.url && (
+                  <a className={LINK} href={e.url} target="_blank" rel="noreferrer">
+                    source
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <ApacheEvidence f={f} showVersions hideSummary />
+    </div>
+  );
+}
+
 function CellDetails({ sel }: { sel: Selection }) {
   const { feature: f, platform: p, runtime: r, level, claims } = sel;
+  if (sel.featureOnly && f) return <FeatureDetails f={f} />;
   const status = statusOf(level);
   const s = STATUS_META[status];
   const marks = markersOf(level, p ? "vendor" : "apache");
   const lm = LEVEL_META[level];
   const where = p ? `${p.name}, ${runtimeLabel(r)}` : `Apache Spark ${sel.apacheMinor}`;
-  const link = "break-all text-primary underline underline-offset-2 hover:no-underline";
+  const link = LINK;
+  // The shared level meanings are written for a vendor runtime. An Apache column
+  // cell (no platform) needs source-verified wording instead of the vendor
+  // phrasing, branched on the actual level so it never asserts Apache support for
+  // a feature with no Apache evidence (e.g. a vendor-only row at level "unknown").
+  const meaning = !p
+    ? hasIt(level)
+      ? `Apache Spark ${sel.apacheMinor} includes this feature, verified in Spark's source at that release.`
+      : level === "absent"
+        ? `Apache Spark ${sel.apacheMinor} does not include this feature; that release line predates it.`
+        : `Apache Spark ${sel.apacheMinor} does not include this feature.`
+    : lm.meaning;
   return (
     <div className="space-y-4 text-sm">
       <SheetHeader>
@@ -852,7 +1048,7 @@ function CellDetails({ sel }: { sel: Selection }) {
               <MarkerChip key={mk} marker={mk} />
             ))}
           </span>
-          <span>{lm.meaning}</span>
+          <span>{meaning}</span>
         </SheetDescription>
       </SheetHeader>
 
@@ -921,31 +1117,7 @@ function CellDetails({ sel }: { sel: Selection }) {
         </div>
       ))}
 
-      {f && !f.vendor_only && (
-        <div>
-          <p className="font-medium">In Apache Spark since {f.since ?? "never"}</p>
-          <p className="mt-1 text-muted-foreground">{f.summary}</p>
-          <ul className="mt-2 space-y-1">
-            {f.evidence.map((e, i) => (
-              <li key={i} className="flex flex-wrap items-baseline gap-x-2">
-                <span className="rounded-full border border-border px-2 text-xs">{e.kind}</span>
-                <code className="break-all font-mono text-xs">{e.pattern}</code>
-                <span className="text-xs text-muted-foreground">since {e.since ?? "n/a"}</span>
-                {e.url && (
-                  <a className={link} href={e.url} target="_blank" rel="noreferrer">
-                    source
-                  </a>
-                )}
-              </li>
-            ))}
-          </ul>
-          {f.docs && (
-            <a className={`${link} mt-2 inline-block`} href={f.docs} target="_blank" rel="noreferrer">
-              Spark documentation
-            </a>
-          )}
-        </div>
-      )}
+      {f && <ApacheEvidence f={f} />}
     </div>
   );
 }
