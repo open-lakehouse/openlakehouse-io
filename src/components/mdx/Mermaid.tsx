@@ -6,6 +6,17 @@ import { useEffect, useId, useState } from "react";
  * in the rendered SVG. mermaid is loaded on demand, only on pages that use it,
  * and re-rendered when the site theme changes.
  */
+// mermaid keeps global state and its render() is not safe to run concurrently: every diagram on a page,
+// plus a re-render when the theme class lands on <html> (dark mode), used to overlap and leave diagrams as
+// source with no error. All renders go through this one queue.
+let queue: Promise<unknown> = Promise.resolve();
+let renderCount = 0;
+const enqueue = <T,>(task: () => Promise<T>): Promise<T> => {
+  const run = queue.then(task, task);
+  queue = run.catch(() => undefined);
+  return run;
+};
+
 export const Mermaid = ({ chart }: { chart: string }) => {
   const id = `mermaid-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const [svg, setSvg] = useState<string | null>(null);
@@ -13,16 +24,27 @@ export const Mermaid = ({ chart }: { chart: string }) => {
 
   useEffect(() => {
     let cancelled = false;
+    let lastTheme: string | null = null;
+    let latest = 0;
     const render = async () => {
+      const dark = document.documentElement.classList.contains("dark");
+      const theme = dark ? "dark" : "default";
+      if (theme === lastTheme) return; // the observer also fires for unrelated class changes
+      lastTheme = theme;
+      const mine = ++latest;
       try {
-        const { default: mermaid } = await import("mermaid");
-        const dark = document.documentElement.classList.contains("dark");
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: dark ? "dark" : "default" });
-        const { svg } = await mermaid.render(`${id}-${dark ? "d" : "l"}`, chart);
-        if (!cancelled) setSvg(svg);
+        const out = await enqueue(async () => {
+          const { default: mermaid } = await import("mermaid");
+          mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme });
+          return mermaid.render(`${id}-${++renderCount}`, chart);
+        });
+        if (!cancelled && mine === latest) {
+          setSvg(out.svg);
+          setFailed(false);
+        }
       } catch (err) {
         console.error("Mermaid render failed", err);
-        if (!cancelled) setFailed(true);
+        if (!cancelled && mine === latest) setFailed(true);
       }
     };
     render();
