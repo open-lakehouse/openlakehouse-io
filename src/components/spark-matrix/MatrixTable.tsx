@@ -110,6 +110,13 @@ interface Tip {
 
 const clip = (t: string, n = 220) => (t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t);
 
+/** The first sentence of a summary, used for the feature detail's default-behaviour
+ *  note so the stated default is shown in full, not truncated. */
+const firstSentence = (s: string) => {
+  const m = s.match(/^.*?[.!?](\s|$)/);
+  return (m ? m[0] : s).trim();
+};
+
 const runtimeLabel = (r?: Runtime) => (r ? r.label.replace(/\s*\(.*\)$/, "") : "No runtime");
 
 /** A short runtime identifier for chips and column headers: product and version
@@ -525,10 +532,11 @@ export function MatrixTable() {
           aria-expanded={panelOpen}
           aria-controls="smx-platform-panel"
           aria-label={panelOpen ? "Hide the filter rail" : "Show the filter rail"}
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+          title={panelOpen ? "Hide filters" : "Show filters"}
+          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-2.5 py-1.5 text-primary-foreground hover:bg-primary/90"
         >
-          <Menu className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{panelOpen ? "Hide filters" : "Filters and platforms"}</span>
+          <Menu className="h-4 w-4" aria-hidden="true" />
+          {cols.length > 0 ? <span className="text-xs font-semibold">{cols.length}</span> : null}
         </button>
         <label className="relative">
           <span className="sr-only">Search features</span>
@@ -963,8 +971,10 @@ function ApacheEvidence({ f, showVersions = false, hideSummary = false }: { f: F
 function FeatureDetails({ f }: { f: Feature }) {
   const cat = CATEGORIES.find((c) => c.id === f.category);
   const configEvidence = f.evidence.filter((e) => e.kind === "config");
-  const isDefault = f.id.endsWith("-default");
-  const offByDefault = /off by default/i.test(f.title);
+  // The *-default features document an on/off-by-default behaviour; its stating
+  // sentence is the first sentence of the summary, surfaced in full here so the
+  // default is not buried in the prose.
+  const defaultSentence = f.id.endsWith("-default") ? firstSentence(f.summary) : null;
   return (
     <div className="space-y-4 text-sm">
       <SheetHeader>
@@ -975,10 +985,11 @@ function FeatureDetails({ f }: { f: Feature }) {
 
       <p>{f.summary}</p>
 
-      {isDefault && (
-        <p className="rounded-md border-l-4 border-primary bg-muted/50 p-3">
-          {offByDefault ? "Off by default" : "On by default"} in Apache Spark {f.since} and later.
-        </p>
+      {defaultSentence && (
+        <div className="rounded-md border-l-4 border-primary bg-muted/50 p-3">
+          <p className="font-medium">Default behaviour</p>
+          <p className="mt-1">{defaultSentence}</p>
+        </div>
       )}
 
       {configEvidence.length > 0 && (
@@ -1016,11 +1027,14 @@ function CellDetails({ sel }: { sel: Selection }) {
   const link = LINK;
   // The shared level meanings are written for a vendor runtime. An Apache column
   // cell (no platform) needs source-verified wording instead of the vendor
-  // phrasing, modelled on the "Included in OSS" meaning.
+  // phrasing, branched on the actual level so it never asserts Apache support for
+  // a feature with no Apache evidence (e.g. a vendor-only row at level "unknown").
   const meaning = !p
-    ? level === "absent"
-      ? `Apache Spark ${sel.apacheMinor} does not include this feature yet; it was added in Apache Spark ${f?.since ?? "a later release"}.`
-      : `Apache Spark ${sel.apacheMinor} includes this feature, verified in Spark's source at that release.`
+    ? hasIt(level)
+      ? `Apache Spark ${sel.apacheMinor} includes this feature, verified in Spark's source at that release.`
+      : level === "absent"
+        ? `Apache Spark ${sel.apacheMinor} does not include this feature; that release line predates it.`
+        : `Apache Spark ${sel.apacheMinor} does not include this feature.`
     : lm.meaning;
   return (
     <div className="space-y-4 text-sm">
