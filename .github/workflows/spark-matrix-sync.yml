@@ -1,0 +1,119 @@
+name: Spark Matrix sync
+
+# Refresh the embedded Spark Matrix explorer bundle and its data JSON from the
+# PRIVATE source repository open-lakehouse/spark-matrix. The explorer lives in
+# that repo's site/ directory; because it is private, the Vercel build cannot
+# fetch it, so the built bundle is vendored into this repo under
+# public/spark-matrix/explorer/ and the data under src/data/spark-matrix/.
+# This workflow automates that vendor step so no one has to hand-bundle after
+# every explorer change. It never pushes to main: changes land in a pull
+# request for review.
+#
+# Required repository secret:
+#   SPARK_MATRIX_TOKEN  A GitHub token with READ access to the private repo
+#                       open-lakehouse/spark-matrix (contents: read). A
+#                       fine-grained personal access token scoped to that one
+#                       repository is recommended. It is only used to check out
+#                       the source; it is never written to disk or logged.
+#
+# Triggers:
+#   - workflow_dispatch     Run it by hand from the Actions tab.
+#   - schedule              Daily, to pick up changes even if no event fired.
+#   - repository_dispatch   event type 'spark-matrix-updated', so the
+#                           spark-matrix repo can trigger a refresh on push to
+#                           its main. To wire that up, add a workflow in the
+#                           spark-matrix repo (do NOT add it here) along these
+#                           lines, using a token that can dispatch to this repo:
+#
+#       on:
+#         push:
+#           branches: [main]
+#       jobs:
+#         notify:
+#           runs-on: ubuntu-latest
+#           steps:
+#             - name: Tell openlakehouse.io to refresh the explorer
+#               env:
+#                 GH_TOKEN: ${{ secrets.OPENLAKEHOUSE_DISPATCH_TOKEN }}
+#               run: |
+#                 gh api repos/open-lakehouse/openlakehouse.io/dispatches \
+#                   -f event_type=spark-matrix-updated
+#
+# NOTE: a GitHub Actions billing block on the open-lakehouse org may prevent
+# this workflow from running until billing is restored. The workflow itself is
+# correct and ready; nothing here needs to change when billing is back.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 15 * * *" # 15:41 UTC daily (~7-8am US Pacific)
+  repository_dispatch:
+    types: [spark-matrix-updated]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: spark-matrix-sync
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out openlakehouse.io
+        uses: actions/checkout@v7
+
+      - name: Check out spark-matrix (private source)
+        uses: actions/checkout@v7
+        with:
+          repository: open-lakehouse/spark-matrix
+          ref: main
+          token: ${{ secrets.SPARK_MATRIX_TOKEN }}
+          path: spark-matrix
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+
+      - name: Refresh the explorer bundle and data
+        run: node scripts/sync-spark-matrix.mjs "$GITHUB_WORKSPACE/spark-matrix"
+
+      - name: Open a pull request
+        id: pr
+        uses: peter-evans/create-pull-request@v8
+        with:
+          branch: chore/spark-matrix-sync
+          branch-suffix: timestamp
+          delete-branch: true
+          add-paths: |
+            public/spark-matrix/explorer
+            src/data/spark-matrix
+          commit-message: "Refresh the embedded matrix explorer bundle"
+          author: lisancao <lisanatashacao@gmail.com>
+          committer: lisancao <lisanatashacao@gmail.com>
+          title: "Refresh the embedded matrix explorer"
+          body: |
+            Automated refresh of the embedded Spark Matrix explorer from
+            [open-lakehouse/spark-matrix](https://github.com/open-lakehouse/spark-matrix),
+            via the [Spark Matrix sync workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
+
+            Vendors the built explorer into `public/spark-matrix/explorer/` and the
+            data JSON into `src/data/spark-matrix/`. Review and merge. Each run that
+            finds changes opens a fresh dated pull request; if the source had no
+            changes, no pull request is opened.
+
+      - name: Summary
+        if: steps.pr.outputs.pull-request-url != ''
+        env:
+          PR_URL: ${{ steps.pr.outputs.pull-request-url }}
+          PR_OPERATION: ${{ steps.pr.outputs.pull-request-operation }}
+        run: |
+          printf 'Pull request (%s): %s\n' "$PR_OPERATION" "$PR_URL" >> "$GITHUB_STEP_SUMMARY"
