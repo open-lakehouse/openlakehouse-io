@@ -1,6 +1,6 @@
 {
  "meta": {
-  "generated": "2026-12-01",
+  "generated": "2026-12-03",
   "latest": "4.3.0",
   "versions": [
    "3.0.0",
@@ -601,7 +601,7 @@
     "A future multi-engine emr-8.0.0 is announced but not released; emr-spark-8.x is a Spark-only train."
    ],
    "provider": "aws",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "spark-connect",
@@ -1011,6 +1011,106 @@
       "emr-spark-8.2.0",
       "emr-spark-8.1.0"
      ]
+    },
+    {
+     "feature": "aqe",
+     "applies_to": "all",
+     "status": "supported",
+     "note": "Amazon EMR has provided adaptive query execution optimizations since EMR 5.30.0, before the tracked runtime range.",
+     "quote": "Starting with Amazon EMR 5.30.0, the following adaptive query execution optimizations from Apache Spark 3 are available on Apache Amazon EMR Runtime for Spark 2.",
+     "source": "https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-spark-performance.html",
+     "runtimes": [
+      "emr-spark-8.2.0",
+      "emr-spark-8.1.0",
+      "emr-spark-8.0.0",
+      "emr-7.14.0",
+      "emr-7.13.0",
+      "emr-7.12.0",
+      "emr-7.11.0",
+      "emr-7.10.0",
+      "emr-7.9.0",
+      "emr-7.8.0",
+      "emr-7.7.0",
+      "emr-7.6.0",
+      "emr-7.5.0",
+      "emr-7.4.0",
+      "emr-7.3.0",
+      "emr-7.2.0",
+      "emr-7.1.0",
+      "emr-7.0.0",
+      "emr-6.15.0",
+      "emr-6.14.0",
+      "emr-6.13.0",
+      "emr-6.12.0",
+      "emr-6.11.1",
+      "emr-6.11.0",
+      "emr-6.10.1",
+      "emr-6.10.0",
+      "emr-6.9.1",
+      "emr-6.9.0",
+      "emr-6.8.1",
+      "emr-6.8.0"
+     ]
+    },
+    {
+     "feature": "structured-streaming",
+     "applies_to": "emr-7.1.0+",
+     "status": "supported",
+     "note": "EMR 7.1.0 and later include the Kinesis Data Streams connector for Spark Structured Streaming.",
+     "quote": "Amazon EMR releases 7.1.0 and higher include a spark structured streaming Amazon Kinesis Data Streams connector in the release image.",
+     "source": "https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-spark-structured-streaming-kinesis.html",
+     "runtimes": [
+      "emr-7.14.0",
+      "emr-7.13.0",
+      "emr-7.12.0",
+      "emr-7.11.0",
+      "emr-7.10.0",
+      "emr-7.9.0",
+      "emr-7.8.0",
+      "emr-7.7.0",
+      "emr-7.6.0",
+      "emr-7.5.0",
+      "emr-7.4.0",
+      "emr-7.3.0",
+      "emr-7.2.0",
+      "emr-7.1.0"
+     ]
+    },
+    {
+     "feature": "timestamp-nanos",
+     "applies_to": "emr-spark-8.1.0+",
+     "status": "partial",
+     "note": "Nanosecond-precision timestamps are documented for Iceberg v3 tables.",
+     "quote": "Iceberg v3 tables support nanosecond-precision timestamp columns (TIMESTAMP(9) and TIMESTAMP_NTZ(9)).",
+     "source": "https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-spark810-release.html",
+     "runtimes": [
+      "emr-spark-8.2.0",
+      "emr-spark-8.1.0"
+     ]
+    },
+    {
+     "feature": "timestamp-ntz",
+     "applies_to": "emr-spark-8.1.0+",
+     "status": "partial",
+     "note": "TIMESTAMP_NTZ(9) is documented for Iceberg v3 tables.",
+     "quote": "Iceberg v3 tables support nanosecond-precision timestamp columns (TIMESTAMP(9) and TIMESTAMP_NTZ(9)).",
+     "source": "https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-spark810-release.html",
+     "runtimes": [
+      "emr-spark-8.2.0",
+      "emr-spark-8.1.0"
+     ]
+    },
+    {
+     "feature": "variant-shredding",
+     "applies_to": "emr-spark-8.1.0+",
+     "status": "supported",
+     "note": "EMR documents variant shredding for Iceberg v3 tables.",
+     "quote": "Variant shredding — Iceberg v3 tables support variant shredding.",
+     "source": "https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-spark810-release.html",
+     "runtimes": [
+      "emr-spark-8.2.0",
+      "emr-spark-8.1.0"
+     ]
     }
    ]
   },
@@ -1314,10 +1414,11 @@
     "Several EKS pages write a different Spark build than the EC2 Release Guide for the same release: 7.2.0 (EKS 3.5.1-amzn-1 vs EC2 3.5.1-amzn-0), 7.7.0 (EKS 3.5.3-amzn-0 vs EC2 3.5.3-amzn-1), 7.8.0 and 7.9.0 (EKS writes plain 3.5.4 / 3.5.5). Values here are copied from the EKS pages.",
     "end_of_support uses the shared EMR support lifecycle table, which says it applies to all deployment models; EKS-specific release dates are not stated, so released is omitted.",
     "EKS pages do not state default Java or Python per release, except emr-spark-8.0.0 (Python 3.11 default).",
-    "No EKS doc found for real-time mode, declarative pipelines or Python data sources."
+    "No EKS doc found for real-time mode, declarative pipelines or Python data sources.",
+    "The EMR EC2 documentation for adaptive query execution and the Kinesis Structured Streaming connector does not explicitly state that the same scope applies to EMR on EKS."
    ],
    "provider": "aws",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "spark-connect",
@@ -1822,10 +1923,11 @@
     "end_of_support uses the shared EMR support lifecycle table (stated to apply to all deployment models); Serverless-specific release dates are not stated.",
     "Default Python and Java are not stated on most Serverless release pages.",
     "Iceberg/Delta/Hudi versions are not listed on Serverless 7.x/6.x release pages (only Spark, Hive, Tez).",
-    "SageMaker Unified Studio notebooks can use EMR Serverless (emr-7.13.0+) as a Spark Connect runtime; SMUS docs do not state a Spark version of their own."
+    "SageMaker Unified Studio notebooks can use EMR Serverless (emr-7.13.0+) as a Spark Connect runtime; SMUS docs do not state a Spark version of their own.",
+    "The EMR EC2 documentation for adaptive query execution and the Kinesis Structured Streaming connector does not explicitly state that the same scope applies to EMR Serverless."
    ],
    "provider": "aws",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "spark-connect",
@@ -2058,10 +2160,12 @@
     "Glue 5.0: the release notes say Spark 3.5.4, while the doc-history entry for 5.0 says 'Apache Spark update to 3.52'; 3.5.4 is used.",
     "Glue Spark versions are written without a vendor build suffix; Scala is not stated for Glue 3.0/4.0.",
     "Glue Spark Connect: the interactive sessions guide says 5.1 and above; the release notes list it only under 6.0.",
-    "No Glue doc found for transformWithState, Python data sources, collations, SQL scripting or pipe syntax."
+    "No Glue doc found for transformWithState, Python data sources, collations, SQL scripting or pipe syntax.",
+    "No Glue documentation was found for Spark Connect ML, checkpoint, or catalog-parity behavior.",
+    "The documented SDP batch-connector sink requires Glue 6.1, which is not represented in this runtime list."
    ],
    "provider": "aws",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "spark-connect",
@@ -2220,6 +2324,246 @@
      "runtimes": [
       "glue-6.0"
      ]
+    },
+    {
+     "feature": "merge-into",
+     "applies_to": "glue-5.0+",
+     "status": "partial",
+     "note": "MERGE INTO is available with Lake Formation Full Table Access on Apache Hive and Iceberg tables.",
+     "quote": "This capability enables Data Manipulation Language (DML) operations including CREATE, ALTER, DELETE, UPDATE, and MERGE INTO statements on Apache Hive and Iceberg tables.",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/security-access-control-fta.html",
+     "runtimes": [
+      "glue-6.0",
+      "glue-5.1",
+      "glue-5.0"
+     ]
+    },
+    {
+     "feature": "lateral-column-alias",
+     "applies_to": "glue-5.0+",
+     "status": "supported",
+     "note": "Glue 5.0 lists lateral column alias references among its Spark enhancements.",
+     "quote": "Support \"Lateral Column Alias References\" (SPARK-27561).",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/migrating-version-50.html",
+     "runtimes": [
+      "glue-6.0",
+      "glue-5.1",
+      "glue-5.0"
+     ]
+    },
+    {
+     "feature": "async-progress-tracking",
+     "applies_to": "glue-5.0+",
+     "status": "supported",
+     "note": "Glue 5.0 lists asynchronous progress tracking among its Structured Streaming enhancements.",
+     "quote": "Async Progress Tracking in Structured Streaming (SPARK-39591).",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/migrating-version-50.html",
+     "runtimes": [
+      "glue-6.0",
+      "glue-5.1",
+      "glue-5.0"
+     ]
+    },
+    {
+     "feature": "pandas-api",
+     "applies_to": "glue-5.0+",
+     "status": "supported",
+     "note": "Glue 5.0 documents pandas API coverage improvements.",
+     "quote": "Pandas API coverage improvements (SPARK-42882) and NumPy input support in PySpark (SPARK-39405).",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/migrating-version-50.html",
+     "runtimes": [
+      "glue-6.0",
+      "glue-5.1",
+      "glue-5.0"
+     ]
+    },
+    {
+     "feature": "python-udf-memory-profiler",
+     "applies_to": "glue-5.0+",
+     "status": "supported",
+     "note": "Glue 5.0 documents the PySpark UDF memory profiler.",
+     "quote": "Provide a memory profiler for PySpark user-defined functions (SPARK-40281).",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/migrating-version-50.html",
+     "runtimes": [
+      "glue-6.0",
+      "glue-5.1",
+      "glue-5.0"
+     ]
+    },
+    {
+     "feature": "sketches",
+     "applies_to": "glue-5.0+",
+     "status": "partial",
+     "note": "Glue 5.0 explicitly documents HllSketch, but not Theta or KLL sketches.",
+     "quote": "Add support for Datasketches HllSketch (SPARK-16484).",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/migrating-version-50.html",
+     "runtimes": [
+      "glue-6.0",
+      "glue-5.1",
+      "glue-5.0"
+     ]
+    },
+    {
+     "feature": "identifier-clause",
+     "applies_to": "glue-5.0+",
+     "status": "supported",
+     "note": "Glue 5.0 lists the IDENTIFIER clause among its Spark enhancements.",
+     "quote": "IDENTIFIER clause (SPARK-43205).",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/migrating-version-50.html",
+     "runtimes": [
+      "glue-6.0",
+      "glue-5.1",
+      "glue-5.0"
+     ]
+    },
+    {
+     "feature": "named-arguments",
+     "applies_to": "glue-5.0+",
+     "status": "supported",
+     "note": "Glue 5.0 documents named arguments for SQL functions.",
+     "quote": "Add named argument support for SQL functions (SPARK-43922).",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/migrating-version-50.html",
+     "runtimes": [
+      "glue-6.0",
+      "glue-5.1",
+      "glue-5.0"
+     ]
+    },
+    {
+     "feature": "rocksdb-changelog",
+     "applies_to": "glue-5.0+",
+     "status": "supported",
+     "note": "Glue 5.0 documents changelog checkpointing for the RocksDB state store.",
+     "quote": "Implement changelog checkpointing for RocksDB state store (SPARK-43421).",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/migrating-version-50.html",
+     "runtimes": [
+      "glue-6.0",
+      "glue-5.1",
+      "glue-5.0"
+     ]
+    },
+    {
+     "feature": "drop-duplicates-within-watermark",
+     "applies_to": "glue-5.0+",
+     "status": "supported",
+     "note": "Glue 5.0 lists dropDuplicatesWithinWatermark among its Spark enhancements.",
+     "quote": "Introduce dropDuplicatesWithinWatermark (SPARK-42931).",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/migrating-version-50.html",
+     "runtimes": [
+      "glue-6.0",
+      "glue-5.1",
+      "glue-5.0"
+     ]
+    },
+    {
+     "feature": "variant-shredding",
+     "applies_to": "glue-6.0",
+     "status": "supported",
+     "note": "Glue 6.0 documents variant shredding through Iceberg format version 3.",
+     "quote": "VARIANT data type with variant shredding for simplified semi-structured data management and faster reads.",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/migrating-version-60.html",
+     "runtimes": [
+      "glue-6.0"
+     ]
+    },
+    {
+     "feature": "timestamp-nanos",
+     "applies_to": "glue-6.0",
+     "status": "partial",
+     "note": "Glue 6.0 documents nanosecond-precision timestamps through Iceberg format version 3.",
+     "quote": "Nanosecond-precision timestamps.",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/migrating-version-60.html",
+     "runtimes": [
+      "glue-6.0"
+     ]
+    },
+    {
+     "feature": "geospatial",
+     "applies_to": "glue-6.0",
+     "status": "partial",
+     "note": "Glue 6.0 documents Geometry and Geography through Iceberg format version 3.",
+     "quote": "Geospatial data types (Geometry and Geography).",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/migrating-version-60.html",
+     "runtimes": [
+      "glue-6.0"
+     ]
+    },
+    {
+     "feature": "arrow-udtf",
+     "applies_to": "glue-6.0",
+     "status": "supported",
+     "note": "Glue 6.0 documents Arrow-native Python UDTFs.",
+     "quote": "Arrow-native Python UDFs/UDTFs — Improved performance for Python user-defined functions using Apache Arrow columnar format natively.",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/migrating-version-60.html",
+     "runtimes": [
+      "glue-6.0"
+     ]
+    },
+    {
+     "feature": "pipelines-python",
+     "applies_to": "glue-6.0",
+     "status": "supported",
+     "note": "Glue SDP transformations can be defined in Python.",
+     "quote": "With SDP, you define what your data should look like using SQL or Python, and the framework automatically determines the execution plan, resolves dependencies between datasets, and runs independent branches in parallel.",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/spark-declarative-pipelines.html",
+     "runtimes": [
+      "glue-6.0"
+     ]
+    },
+    {
+     "feature": "pipelines-sql",
+     "applies_to": "glue-6.0",
+     "status": "supported",
+     "note": "Glue SDP transformations can be defined in SQL.",
+     "quote": "With SDP, you define what your data should look like using SQL or Python, and the framework automatically determines the execution plan, resolves dependencies between datasets, and runs independent branches in parallel.",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/spark-declarative-pipelines.html",
+     "runtimes": [
+      "glue-6.0"
+     ]
+    },
+    {
+     "feature": "pipelines-append-flow",
+     "applies_to": "glue-6.0",
+     "status": "supported",
+     "note": "Glue documents append flows for Python streaming tables.",
+     "quote": "For streaming tables in Python, use dp.create_streaming_table() combined with @dp.append_flow(target=...).",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/spark-declarative-pipelines.html",
+     "runtimes": [
+      "glue-6.0"
+     ]
+    },
+    {
+     "feature": "pipelines-temporary-views",
+     "applies_to": "glue-6.0",
+     "status": "supported",
+     "note": "Glue SDP supports session-scoped temporary views.",
+     "quote": "Session-scoped and not persisted or cataloged. Use temporary views for intermediate transformations and staging logic.",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/spark-declarative-pipelines.html",
+     "runtimes": [
+      "glue-6.0"
+     ]
+    },
+    {
+     "feature": "pipelines-dry-run",
+     "applies_to": "glue-6.0",
+     "status": "supported",
+     "note": "Glue SDP supports a validation mode that performs a dry run without writing data.",
+     "quote": "VALIDATE: Performs a dry run that checks YAML syntax, dependency resolution, and SQL/Python compilation without writing any data.",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/spark-declarative-pipelines.html",
+     "runtimes": [
+      "glue-6.0"
+     ]
+    },
+    {
+     "feature": "pipelines-selective-refresh",
+     "applies_to": "glue-6.0",
+     "status": "supported",
+     "note": "Glue SDP can refresh only a named dataset.",
+     "quote": "--refresh <dataset> Refreshes only the specified dataset.",
+     "source": "https://docs.aws.amazon.com/glue/latest/dg/spark-declarative-pipelines.html",
+     "runtimes": [
+      "glue-6.0"
+     ]
     }
    ]
   },
@@ -2256,10 +2600,11 @@
     "Athena does not state release dates, end-of-support dates, Java or Scala versions for either release version.",
     "PySpark engine version 3 (Spark 3.2.1) is below the Spark 3.3 cut-off but included because Athena still lists it; its support status is not stated (marked supported).",
     "The Spark 3.5 release version is the default Spark runtime in SageMaker Unified Studio notebooks; SMUS docs give no Spark version of their own, so SMUS is not listed as a separate platform.",
-    "Athena Spark 3.5 does not support in-console notebooks or calculation APIs; workgroups cannot be upgraded from PySpark engine version 3."
+    "Athena Spark 3.5 does not support in-console notebooks or calculation APIs; workgroups cannot be upgraded from PySpark engine version 3.",
+    "No Athena for Apache Spark documentation was found for Structured Streaming, Spark Connect artifact/checkpoint/catalog APIs, or Spark 4.x features."
    ],
    "provider": "aws",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "spark-connect",
@@ -2420,10 +2765,11 @@
     "Scala patch versions disagree: Learn says 2.12.17 (1.3) and 2.13.16 (2.0); GitHub release notes say 2.12.18 and 2.13.17.",
     "NEE Delta version text disagrees: native-execution-engine page says 'Runtime 2.0 (Apache Spark 4.1, Delta Lake 4.1)' while runtime pages say Delta 4.2.",
     "Whether Native Execution Engine is on by default for new environments is not stated; docs describe enabling it.",
-    "No Fabric docs found for Spark Declarative Pipelines, real-time mode, SQL scripting, MLlib on Connect, Unity Catalog OSS, or Hudi."
+    "No Fabric docs found for Spark Declarative Pipelines, real-time mode, SQL scripting, MLlib on Connect, Unity Catalog OSS, or Hudi.",
+    "The XML fallback documentation does not state the first Fabric runtime that contains Spark's built-in XML source."
    ],
    "provider": "azure",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "native-acceleration",
@@ -2653,6 +2999,128 @@
      "runtimes": [
       "fabric-runtime-2.0"
      ]
+    },
+    {
+     "feature": "aqe",
+     "applies_to": "all",
+     "status": "supported",
+     "note": "Adaptive Query Execution is enabled by default in every Fabric runtime.",
+     "quote": "Adaptive Query Execution is enabled by default in all Fabric runtimes.",
+     "source": "https://learn.microsoft.com/en-us/fabric/data-engineering/troubleshoot-spark-memory-performance",
+     "runtimes": [
+      "fabric-runtime-2.0",
+      "fabric-runtime-1.3",
+      "fabric-runtime-1.2",
+      "fabric-runtime-1.1"
+     ]
+    },
+    {
+     "feature": "merge-into",
+     "applies_to": "all",
+     "status": "supported",
+     "note": "Fabric enables its low-shuffle optimization for Delta MERGE operations by default in every Spark runtime.",
+     "quote": "Low shuffle merge is available and enabled by default in all Fabric Spark runtimes to dramatically improve the performance of MERGE operations.",
+     "source": "https://learn.microsoft.com/en-us/fabric/data-engineering/low-shuffle-merge",
+     "runtimes": [
+      "fabric-runtime-2.0",
+      "fabric-runtime-1.3",
+      "fabric-runtime-1.2",
+      "fabric-runtime-1.1"
+     ]
+    },
+    {
+     "feature": "timestamp-ntz",
+     "applies_to": "all",
+     "status": "partial",
+     "note": "TIMESTAMP_NTZ is not fully supported across every Fabric workload.",
+     "quote": "timestamp_ntz isn't fully supported across all Fabric workloads; prefer time zone-aware timestamps.",
+     "source": "https://learn.microsoft.com/en-us/fabric/onelake/onelake-iceberg-tables",
+     "runtimes": [
+      "fabric-runtime-2.0",
+      "fabric-runtime-1.3",
+      "fabric-runtime-1.2",
+      "fabric-runtime-1.1"
+     ]
+    },
+    {
+     "feature": "xml-source",
+     "applies_to": "all",
+     "status": "partial",
+     "note": "XML queries fall back from the native execution engine to the regular Spark JVM engine.",
+     "quote": "The native execution engine doesn't accelerate queries against JSON and XML formats. These formats default back to the regular Spark JVM engine for execution.",
+     "source": "https://learn.microsoft.com/en-us/fabric/data-engineering/native-execution-engine-overview",
+     "runtimes": [
+      "fabric-runtime-2.0",
+      "fabric-runtime-1.3",
+      "fabric-runtime-1.2",
+      "fabric-runtime-1.1"
+     ]
+    },
+    {
+     "feature": "sql-udf",
+     "applies_to": "fabric-runtime-2.0",
+     "status": "supported",
+     "note": "Fabric Runtime 2.0 documents SQL user-defined functions among its Spark SQL capabilities.",
+     "quote": "In this version, Spark SQL is significantly enriched with powerful new features designed to boost expressiveness and versatility for SQL workloads, such as VARIANT data type support, SQL user-defined functions, session variables, pipe syntax, and string collation.",
+     "source": "https://learn.microsoft.com/en-us/fabric/data-engineering/runtime-2-0",
+     "runtimes": [
+      "fabric-runtime-2.0"
+     ]
+    },
+    {
+     "feature": "session-variables",
+     "applies_to": "fabric-runtime-2.0",
+     "status": "supported",
+     "note": "Fabric Runtime 2.0 documents session variables among its Spark SQL capabilities.",
+     "quote": "In this version, Spark SQL is significantly enriched with powerful new features designed to boost expressiveness and versatility for SQL workloads, such as VARIANT data type support, SQL user-defined functions, session variables, pipe syntax, and string collation.",
+     "source": "https://learn.microsoft.com/en-us/fabric/data-engineering/runtime-2-0",
+     "runtimes": [
+      "fabric-runtime-2.0"
+     ]
+    },
+    {
+     "feature": "dataframe-plot",
+     "applies_to": "fabric-runtime-2.0",
+     "status": "supported",
+     "note": "Fabric Runtime 2.0 documents the native PySpark plotting API.",
+     "quote": "PySpark sees continuous dedication to both its functional breadth and the overall developer experience, bringing a native plotting API, a new Python Data Source API, support for Python UDTFs, and unified profiling for PySpark UDFs, alongside numerous other enhancements.",
+     "source": "https://learn.microsoft.com/en-us/fabric/data-engineering/runtime-2-0",
+     "runtimes": [
+      "fabric-runtime-2.0"
+     ]
+    },
+    {
+     "feature": "python-udf-profiler",
+     "applies_to": "fabric-runtime-2.0",
+     "status": "supported",
+     "note": "Fabric Runtime 2.0 documents unified profiling for PySpark UDFs.",
+     "quote": "PySpark sees continuous dedication to both its functional breadth and the overall developer experience, bringing a native plotting API, a new Python Data Source API, support for Python UDTFs, and unified profiling for PySpark UDFs, alongside numerous other enhancements.",
+     "source": "https://learn.microsoft.com/en-us/fabric/data-engineering/runtime-2-0",
+     "runtimes": [
+      "fabric-runtime-2.0"
+     ]
+    },
+    {
+     "feature": "state-data-source",
+     "applies_to": "fabric-runtime-2.0",
+     "status": "supported",
+     "note": "Fabric Runtime 2.0 documents the State Data Source for Structured Streaming debugging.",
+     "quote": "Structured Streaming evolves with key additions that provide greater control and ease of debugging, notably the introduction of the Arbitrary State API v2 for more flexible state management and the State Data Source for easier debugging.",
+     "source": "https://learn.microsoft.com/en-us/fabric/data-engineering/runtime-2-0",
+     "runtimes": [
+      "fabric-runtime-2.0"
+     ]
+    },
+    {
+     "feature": "storage-partitioned-join",
+     "applies_to": "fabric-runtime-2.0",
+     "status": "supported",
+     "note": "Fabric Runtime 2.0 enables Data Source V2 bucketing behavior used by storage-partitioned joins by default.",
+     "quote": "Spark enables storage-partitioned joins and other Data Source V2 bucketing behavior by default.",
+     "source": "https://learn.microsoft.com/en-us/fabric/data-engineering/runtime-2-0-migration-guide",
+     "runtimes": [
+      "fabric-runtime-2.0"
+     ]
     }
    ]
   },
@@ -2718,7 +3186,7 @@
     "No Synapse documentation found on Spark Connect, Iceberg, or Hudi support."
    ],
    "provider": "azure",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "delta-lake",
@@ -2805,7 +3273,7 @@
     "No HDInsight documentation found on Spark Connect, Delta Lake, Iceberg, or Hudi for 5.1."
    ],
    "provider": "azure",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "structured-streaming",
@@ -2848,7 +3316,7 @@
     "Earlier HDInsight on AKS cluster versions (pool 1.1) and their Spark versions were not verified."
    ],
    "provider": "azure",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": []
   },
   {
@@ -6529,7 +6997,7 @@
     "Lightning Engine on image 4.0 is labelled preview in the version list; the Lightning Engine guide's requirements do not mention 4.0 yet."
    ],
    "provider": "gcp",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "native-acceleration",
@@ -6727,6 +7195,96 @@
       "image-2.2.88",
       "image-2.2.87",
       "image-2.2.85"
+     ]
+    },
+    {
+     "feature": "aqe",
+     "applies_to": "all",
+     "status": "supported",
+     "note": "Adaptive query execution has been enabled by default since image version 2.0.",
+     "quote": "Adaptive query execution (enabled by default in Managed Service for Apache Spark image version 2.0) provides Spark job performance improvements.",
+     "source": "https://docs.cloud.google.com/managed-spark/docs/support/spark-job-tuning",
+     "runtimes": [
+      "image-4.0.0",
+      "image-3.0.4",
+      "image-3.0.3",
+      "image-3.0.2",
+      "image-3.0.1",
+      "image-3.0.0",
+      "image-2.3.38",
+      "image-2.3.37",
+      "image-2.3.36",
+      "image-2.3.35",
+      "image-2.3.34",
+      "image-2.2.89",
+      "image-2.2.88",
+      "image-2.2.87",
+      "image-2.2.85",
+      "image-2.1.121",
+      "image-2.1.120",
+      "image-2.1.119",
+      "image-2.1.118",
+      "image-2.1.117"
+     ]
+    },
+    {
+     "feature": "structured-streaming",
+     "applies_to": "all",
+     "status": "supported",
+     "note": "The Pub/Sub Lite connector supports Structured Streaming input in micro-batch and experimental continuous modes.",
+     "quote": "The Pub/Sub Lite Spark Connector supports Pub/Sub Lite as an input source to Apache Spark Structured Streaming in the default micro-batch processing and experimental continuous processing modes.",
+     "source": "https://docs.cloud.google.com/managed-spark/docs/concepts/connectors/pubsub-lite",
+     "runtimes": [
+      "image-4.0.0",
+      "image-3.0.4",
+      "image-3.0.3",
+      "image-3.0.2",
+      "image-3.0.1",
+      "image-3.0.0",
+      "image-2.3.38",
+      "image-2.3.37",
+      "image-2.3.36",
+      "image-2.3.35",
+      "image-2.3.34",
+      "image-2.2.89",
+      "image-2.2.88",
+      "image-2.2.87",
+      "image-2.2.85",
+      "image-2.1.121",
+      "image-2.1.120",
+      "image-2.1.119",
+      "image-2.1.118",
+      "image-2.1.117"
+     ]
+    },
+    {
+     "feature": "structured-streaming",
+     "applies_to": "all",
+     "status": "partial",
+     "note": "Cluster autoscaling is not compatible with Structured Streaming.",
+     "quote": "Autoscaling is not compatible with Spark Structured Streaming since Spark Structured Streaming does not support dynamic allocation.",
+     "source": "https://docs.cloud.google.com/managed-spark/docs/concepts/configuring-clusters/autoscaling",
+     "runtimes": [
+      "image-4.0.0",
+      "image-3.0.4",
+      "image-3.0.3",
+      "image-3.0.2",
+      "image-3.0.1",
+      "image-3.0.0",
+      "image-2.3.38",
+      "image-2.3.37",
+      "image-2.3.36",
+      "image-2.3.35",
+      "image-2.3.34",
+      "image-2.2.89",
+      "image-2.2.88",
+      "image-2.2.87",
+      "image-2.2.85",
+      "image-2.1.121",
+      "image-2.1.120",
+      "image-2.1.119",
+      "image-2.1.118",
+      "image-2.1.117"
      ]
     }
    ]
@@ -7129,10 +7687,11 @@
     "Weekly runtime releases 'may include subminor version upgrades of Spark'; runtime sub-minor pinning is not supported, so the sub-minor list is informational.",
     "Only the latest five sub-minors per runtime line are listed on the runtime pages; earlier sub-minors were not enumerated.",
     "No vendor statement found on real-time mode, transformWithState, Spark Declarative Pipelines, ANSI default, or other Spark 4.x features specific to runtimes 3.0 / 4.0.",
-    "Spark Connect for Scala/JVM clients: docs only describe the Python client (google-cloud-spark-connect)."
+    "Spark Connect for Scala/JVM clients: docs only describe the Python client (google-cloud-spark-connect).",
+    "The Spark Connect client requires Apache Spark 3.4.0 or later, so the six Connect claims are scoped to the serverless runtime lines on Spark 3.4.0+ (1.2, 2.1, 2.2, 2.3, 3.0, 4.0) and excluded from the 1.1 and 2.0 lines (Spark 3.3.4). The client guide demonstrates runtime 3.0 and does not separately confirm each feature on every such runtime."
    ],
    "provider": "gcp",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "spark-connect",
@@ -7378,7 +7937,7 @@
      "feature": "other:vendor-backports",
      "applies_to": "runtime-3.0.x",
      "status": "supported",
-     "note": "Google applies upstream Spark patches to its runtimes ahead of an Apache release (SPARK-52601, SPARK-52614 in 3.0; SPARK-48292 in 1.2 and 2.2).",
+     "note": "Google backports upstream Spark patches to its runtimes (SPARK-52601, SPARK-52614 in 3.0; SPARK-48292 in 1.2 and 2.2).",
      "quote": "Applied patch for SPARK-52601. - Applied patch for SPARK-52614.",
      "source": "https://docs.cloud.google.com/managed-spark/docs/release-notes#March_06_2026",
      "runtimes": [
@@ -7402,6 +7961,180 @@
       "runtime-3.0.12",
       "runtime-3.0.11",
       "runtime-3.0.10"
+     ]
+    },
+    {
+     "feature": "spark-connect-python",
+     "applies_to": "runtime-1.2, runtime-2.1, runtime-2.2, runtime-2.3, runtime-3.0, runtime-4.0",
+     "status": "supported",
+     "note": "Google's Python client runs PySpark workloads on remote Managed Service for Apache Spark sessions over Spark Connect. Scoped to the runtime lines on Apache Spark 3.4.0 or later, the first release with the Spark Connect client.",
+     "quote": "It lets your local applications, scripts, and notebooks run PySpark workloads on a remote Managed Service for Apache Spark session over the Spark Connect protocol.",
+     "source": "https://docs.cloud.google.com/managed-spark/docs/guides/spark-connect-client",
+     "runtimes": [
+      "runtime-4.0.0",
+      "runtime-3.0.14",
+      "runtime-3.0.13",
+      "runtime-3.0.12",
+      "runtime-3.0.11",
+      "runtime-3.0.10",
+      "runtime-2.3.43",
+      "runtime-2.3.42",
+      "runtime-2.3.39",
+      "runtime-2.3.38",
+      "runtime-2.3.35",
+      "runtime-2.2.90",
+      "runtime-2.2.89",
+      "runtime-2.2.86",
+      "runtime-2.2.85",
+      "runtime-2.2.82",
+      "runtime-1.2.90",
+      "runtime-1.2.89",
+      "runtime-1.2.86",
+      "runtime-1.2.85",
+      "runtime-1.2.82",
+      "runtime-2.1.50"
+     ]
+    },
+    {
+     "feature": "pyspark-client",
+     "applies_to": "runtime-1.2, runtime-2.1, runtime-2.2, runtime-2.3, runtime-3.0, runtime-4.0",
+     "status": "supported",
+     "note": "The client extra installs the lightweight pyspark-client package without the full PySpark distribution. Scoped to the runtime lines on Apache Spark 3.4.0 or later.",
+     "quote": "With the [client] extra, it installs only the lightweight pyspark-client package instead of the full pyspark distribution, so you don't need to download Spark or install Java on your machine to run PySpark on Managed Service for Apache Spark.",
+     "source": "https://docs.cloud.google.com/managed-spark/docs/guides/spark-connect-client",
+     "runtimes": [
+      "runtime-4.0.0",
+      "runtime-3.0.14",
+      "runtime-3.0.13",
+      "runtime-3.0.12",
+      "runtime-3.0.11",
+      "runtime-3.0.10",
+      "runtime-2.3.43",
+      "runtime-2.3.42",
+      "runtime-2.3.39",
+      "runtime-2.3.38",
+      "runtime-2.3.35",
+      "runtime-2.2.90",
+      "runtime-2.2.89",
+      "runtime-2.2.86",
+      "runtime-2.2.85",
+      "runtime-2.2.82",
+      "runtime-1.2.90",
+      "runtime-1.2.89",
+      "runtime-1.2.86",
+      "runtime-1.2.85",
+      "runtime-1.2.82",
+      "runtime-2.1.50"
+     ]
+    },
+    {
+     "feature": "connect-artifacts",
+     "applies_to": "runtime-1.2, runtime-2.2, runtime-2.3, runtime-3.0, runtime-4.0",
+     "status": "supported",
+     "note": "The managed Spark Connect client uses addArtifacts to install PyPI packages on the remote session. Scoped to the runtime lines on Apache Spark 3.5.0 or later, the first release with the Python SparkSession.addArtifacts client method (the AddArtifacts RPC and the Scala client exist from 3.4.0).",
+     "quote": "In scripts or notebooks, pass pypi=True to spark.addArtifacts():",
+     "source": "https://docs.cloud.google.com/managed-spark/docs/guides/spark-connect-client",
+     "runtimes": [
+      "runtime-4.0.0",
+      "runtime-3.0.14",
+      "runtime-3.0.13",
+      "runtime-3.0.12",
+      "runtime-3.0.11",
+      "runtime-3.0.10",
+      "runtime-2.3.43",
+      "runtime-2.3.42",
+      "runtime-2.3.39",
+      "runtime-2.3.38",
+      "runtime-2.3.35",
+      "runtime-2.2.90",
+      "runtime-2.2.89",
+      "runtime-2.2.86",
+      "runtime-2.2.85",
+      "runtime-2.2.82",
+      "runtime-1.2.90",
+      "runtime-1.2.89",
+      "runtime-1.2.86",
+      "runtime-1.2.85",
+      "runtime-1.2.82"
+     ]
+    },
+    {
+     "feature": "connect-checkpoint",
+     "applies_to": "runtime-3.0, runtime-4.0",
+     "status": "supported",
+     "note": "The managed Spark SQL magic exposes eager localCheckpoint on the remote session. Scoped to the runtime lines on Apache Spark 4.0.0 or later, the release that added localCheckpoint over Spark Connect.",
+     "quote": "--eager or -e: computes the result immediately using localCheckpoint(eager=True).",
+     "source": "https://docs.cloud.google.com/managed-spark/docs/guides/spark-connect-client",
+     "runtimes": [
+      "runtime-4.0.0",
+      "runtime-3.0.14",
+      "runtime-3.0.13",
+      "runtime-3.0.12",
+      "runtime-3.0.11",
+      "runtime-3.0.10"
+     ]
+    },
+    {
+     "feature": "parameter-markers",
+     "applies_to": "runtime-1.2, runtime-2.1, runtime-2.2, runtime-2.3, runtime-3.0, runtime-4.0",
+     "status": "supported",
+     "note": "The managed Spark SQL magic supports typed SQL literal bindings. Scoped to the runtime lines on Apache Spark 3.4.0 or later.",
+     "quote": "Typed SQL literal values can be bound with :name, table or column identifiers with IDENTIFIER(:name), and DataFrames in the notebook namespace with {df}:",
+     "source": "https://docs.cloud.google.com/managed-spark/docs/guides/spark-connect-client",
+     "runtimes": [
+      "runtime-4.0.0",
+      "runtime-3.0.14",
+      "runtime-3.0.13",
+      "runtime-3.0.12",
+      "runtime-3.0.11",
+      "runtime-3.0.10",
+      "runtime-2.3.43",
+      "runtime-2.3.42",
+      "runtime-2.3.39",
+      "runtime-2.3.38",
+      "runtime-2.3.35",
+      "runtime-2.2.90",
+      "runtime-2.2.89",
+      "runtime-2.2.86",
+      "runtime-2.2.85",
+      "runtime-2.2.82",
+      "runtime-1.2.90",
+      "runtime-1.2.89",
+      "runtime-1.2.86",
+      "runtime-1.2.85",
+      "runtime-1.2.82",
+      "runtime-2.1.50"
+     ]
+    },
+    {
+     "feature": "identifier-clause",
+     "applies_to": "runtime-1.2, runtime-2.2, runtime-2.3, runtime-3.0, runtime-4.0",
+     "status": "supported",
+     "note": "The managed Spark SQL magic supports IDENTIFIER bindings for table and column identifiers. Scoped to the runtime lines on Apache Spark 3.5.0 or later, the release that introduced the IDENTIFIER clause.",
+     "quote": "Typed SQL literal values can be bound with :name, table or column identifiers with IDENTIFIER(:name), and DataFrames in the notebook namespace with {df}:",
+     "source": "https://docs.cloud.google.com/managed-spark/docs/guides/spark-connect-client",
+     "runtimes": [
+      "runtime-4.0.0",
+      "runtime-3.0.14",
+      "runtime-3.0.13",
+      "runtime-3.0.12",
+      "runtime-3.0.11",
+      "runtime-3.0.10",
+      "runtime-2.3.43",
+      "runtime-2.3.42",
+      "runtime-2.3.39",
+      "runtime-2.3.38",
+      "runtime-2.3.35",
+      "runtime-2.2.90",
+      "runtime-2.2.89",
+      "runtime-2.2.86",
+      "runtime-2.2.85",
+      "runtime-2.2.82",
+      "runtime-1.2.90",
+      "runtime-1.2.89",
+      "runtime-1.2.86",
+      "runtime-1.2.85",
+      "runtime-1.2.82"
      ]
     }
    ]
@@ -7456,7 +8189,7 @@
     "No Spark 4.x engine is listed for GKE."
    ],
    "provider": "gcp",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": []
   },
   {
@@ -7479,7 +8212,7 @@
     "Runs on serverless runtimes (2.3+ for Spark Connect); no separate runtime list. The page links to 'What is supported in Spark 3.5' for API coverage, but does not say which runtime the default session uses."
    ],
    "provider": "gcp",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "spark-connect",
@@ -7536,7 +8269,7 @@
     "Uses the serverless runtime list via runtime_version; the page does not state which runtimes (e.g. 3.0, 4.0) are accepted or the default when runtime_version is omitted."
    ],
    "provider": "gcp",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "other:runtime-versions",
@@ -7590,12 +8323,13 @@
     }
    ],
    "open_questions": [
+    "Apache Iceberg on the Data Flow Spark 3.5.0 processing engine is not affirmatively documented. Oracle's Iceberg Support on OCI Data Flow sample documents Iceberg 1.1.0 only with the Spark 3.2.1 engine, and no Data Flow version, feature, or guide page documents an Iceberg catalog or table format for the 3.5.0 engine. The Autonomous AI Database guide (query-apache-iceberg-tables-with-autonomous-ai-database-on) only describes querying Iceberg tables generated by Data Flow with a Hadoop catalog from the database side.",
     "The version table also lists Spark 3.0.2 and 2.4.4 with no status column, and states the table 'is for reference only, and isn't meant to be comprehensive'; whether 3.0.2/2.4.4 are still runnable or deprecated is not stated (omitted as pre-3.3).",
     "No end-of-support dates are published for Spark 3.5.0 or 3.2.1.",
-    "No Data Flow documentation found on Spark Connect, Iceberg, or any Spark 4.x runtime; the newest release note on Spark versions is the 3.5.0 entry dated April 19, 2024."
+    "No Data Flow documentation found on Spark Connect, Hudi, adaptive query execution, MERGE INTO, pandas API on Spark, or any Spark 4.x runtime; the newest release note on Spark versions is the 3.5.0 entry dated April 19, 2024."
    ],
    "provider": "other",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "delta-lake",
@@ -7666,6 +8400,19 @@
       "spark-3.5.0",
       "spark-3.2.1"
      ]
+    },
+    {
+     "feature": "iceberg",
+     "applies_to": [
+      "spark-3.2.1"
+     ],
+     "status": "supported",
+     "note": "Oracle's Iceberg Support on OCI Data Flow sample documents integrating Iceberg 1.1.0 with the Data Flow Spark 3.2.1 processing engine.",
+     "quote": "Iceberg 1.1.0 can be integrated in Data Flow Spark 3.2.1 processing engine.",
+     "source": "https://github.com/oracle-samples/oracle-dataflow-samples/blob/main/iceberg/readme.md",
+     "runtimes": [
+      "spark-3.2.1"
+     ]
     }
    ]
   },
@@ -7724,7 +8471,7 @@
     "Whether Spark Connect sessions work with Spark 3.5.4 on CDE cloud is not stated; the page only names Spark 3.5.1."
    ],
    "provider": "other",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "spark-connect",
@@ -7827,7 +8574,7 @@
     "The Red Hat UBI image still offers Spark 2.4.8 with Base 7.1.9 SP1 (pre-3.3, omitted)."
    ],
    "provider": "other",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "spark-connect",
@@ -8095,10 +8842,12 @@
     "CDS 3.5 for 7.1.9 has later hotfix parcels (e.g. 3.5.7192000.300-2 for 7.1.9 SP2) not listed individually; the packaging page lists only 3.5.4.3.5.7191000.0-30. No explicit CDS 3.5 end-of-support date; the lifecycle page says CDS 3.3 is deprecated in August 2026 and 'all other Spark runtimes will follow the Base EOL timeline' (Base 7.1.9 EoS October 2028).",
     "Spark 2.4.8 bundled with Base 7.1.9 is omitted (pre-3.3). Spark 2 was removed in Runtime 7.3.1.0.",
     "Python and Java versions for Runtime 7.3.x Spark are not on the component-version pages.",
-    "Iceberg version for intermediate 7.3.1 builds (100 to 1000) and 7.3.2.100 was not recorded."
+    "Iceberg version for intermediate 7.3.1 builds (100 to 1000) and 7.3.2.100 was not recorded.",
+    "No Cloudera documentation was found for transformWithState, Python UDTFs, collations, or Spark Declarative Pipelines.",
+    "Cloudera documents TIMESTAMP_NTZ for Runtime 7.3.4, but that runtime is not represented here and the claim was not applied to 7.3.3."
    ],
    "provider": "other",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "spark-connect",
@@ -8246,6 +8995,117 @@
       "cdp-7.3.1.100",
       "cdp-7.3.1.0"
      ]
+    },
+    {
+     "feature": "aqe",
+     "applies_to": "all",
+     "status": "supported",
+     "note": "Cloudera documents Adaptive Query Execution as enabled by default in Spark 3.",
+     "quote": "Adaptive Query Execution was reimplemented and is enabled by default in Spark 3.",
+     "source": "https://docs.cloudera.com/runtime/7.2.18/running-spark-applications/topics/spark-running-apps-intro.html",
+     "runtimes": [
+      "cdp-7.3.3.0",
+      "cdp-7.3.2.20000",
+      "cdp-7.3.2.10000",
+      "cdp-7.3.2.100",
+      "cdp-7.3.2.0",
+      "cdp-7.3.1.1100",
+      "cdp-7.3.1.1000",
+      "cdp-7.3.1.900",
+      "cdp-7.3.1.706",
+      "cdp-7.3.1.600",
+      "cdp-7.3.1.500",
+      "cdp-7.3.1.400",
+      "cdp-7.3.1.300",
+      "cdp-7.3.1.200",
+      "cdp-7.3.1.100",
+      "cdp-7.3.1.0",
+      "cds-3.5.4.3.5.7191000.0-30",
+      "cds-3.3.2.3.3.7191000.0-78"
+     ]
+    },
+    {
+     "feature": "merge-into",
+     "applies_to": "cdp-7.3.1.0+",
+     "status": "supported",
+     "note": "Cloudera's Using Apache Iceberg with Spark documentation states Iceberg supports bulk updates through MERGE; the same 'Updating Iceberg table data' page appears across Runtime 7.3.1, 7.3.2, and 7.3.3. A documented known issue (CDPD-95322) is that Spark SQL MERGE INTO on Iceberg tables did not transmit lineage data to Atlas in Runtime 7.3.1 (https://docs.cloudera.com/runtime/7.3.1/public-release-notes/topics/rt-known-issues-spark.html).",
+     "quote": "Iceberg supports bulk updates through MERGE, by defaulting to copy-on-write deletes when using v1 table format.",
+     "source": "https://docs.cloudera.com/runtime/7.3.3/spark-iceberg/topics/cde-iceberg-updating.html",
+     "runtimes": [
+      "cdp-7.3.3.0",
+      "cdp-7.3.2.20000",
+      "cdp-7.3.2.10000",
+      "cdp-7.3.2.100",
+      "cdp-7.3.2.0",
+      "cdp-7.3.1.1100",
+      "cdp-7.3.1.1000",
+      "cdp-7.3.1.900",
+      "cdp-7.3.1.706",
+      "cdp-7.3.1.600",
+      "cdp-7.3.1.500",
+      "cdp-7.3.1.400",
+      "cdp-7.3.1.300",
+      "cdp-7.3.1.200",
+      "cdp-7.3.1.100",
+      "cdp-7.3.1.0"
+     ]
+    },
+    {
+     "feature": "variant",
+     "applies_to": [
+      "cdp-7.3.2.0",
+      "cdp-7.3.2.100",
+      "cdp-7.3.2.10000",
+      "cdp-7.3.2.20000"
+     ],
+     "status": "unsupported",
+     "note": "Cloudera Runtime 7.3.2 does not support the Iceberg v3 VARIANT type.",
+     "quote": "Spark does not support other Iceberg V3 features in this release, including the VARIANT data type, Puffin statistics, geometry and geography types, column default values, nanosecond timestamps, full table encryption, and multi-argument partition transforms.",
+     "source": "https://docs.cloudera.com/cdp-private-cloud-base/7.3.2/spark-iceberg/topics/spark-using-iceberg-prerequisites.html",
+     "runtimes": [
+      "cdp-7.3.2.20000",
+      "cdp-7.3.2.10000",
+      "cdp-7.3.2.100",
+      "cdp-7.3.2.0"
+     ]
+    },
+    {
+     "feature": "geospatial",
+     "applies_to": [
+      "cdp-7.3.2.0",
+      "cdp-7.3.2.100",
+      "cdp-7.3.2.10000",
+      "cdp-7.3.2.20000"
+     ],
+     "status": "unsupported",
+     "note": "Cloudera Runtime 7.3.2 does not support Iceberg v3 geometry and geography types.",
+     "quote": "Spark does not support other Iceberg V3 features in this release, including the VARIANT data type, Puffin statistics, geometry and geography types, column default values, nanosecond timestamps, full table encryption, and multi-argument partition transforms.",
+     "source": "https://docs.cloudera.com/cdp-private-cloud-base/7.3.2/spark-iceberg/topics/spark-using-iceberg-prerequisites.html",
+     "runtimes": [
+      "cdp-7.3.2.20000",
+      "cdp-7.3.2.10000",
+      "cdp-7.3.2.100",
+      "cdp-7.3.2.0"
+     ]
+    },
+    {
+     "feature": "timestamp-nanos",
+     "applies_to": [
+      "cdp-7.3.2.0",
+      "cdp-7.3.2.100",
+      "cdp-7.3.2.10000",
+      "cdp-7.3.2.20000"
+     ],
+     "status": "unsupported",
+     "note": "Cloudera Runtime 7.3.2 does not support Iceberg v3 nanosecond timestamps.",
+     "quote": "Spark does not support other Iceberg V3 features in this release, including the VARIANT data type, Puffin statistics, geometry and geography types, column default values, nanosecond timestamps, full table encryption, and multi-argument partition transforms.",
+     "source": "https://docs.cloudera.com/cdp-private-cloud-base/7.3.2/spark-iceberg/topics/spark-using-iceberg-prerequisites.html",
+     "runtimes": [
+      "cdp-7.3.2.20000",
+      "cdp-7.3.2.10000",
+      "cdp-7.3.2.100",
+      "cdp-7.3.2.0"
+     ]
     }
    ]
   },
@@ -8274,10 +9134,11 @@
     "No dedicated Iceberg or Delta Lake support page was found; Delta support is unclear (1.40.0 notes say 'Raise errors for unsupported Delta Lake writes instead of silently creating other table types').",
     "The Python range 3.10-3.12 is for the client package per the local IDE guide; the server-side UDF Python version is not stated there.",
     "No statement on Spark 4.x protocol support beyond '4.0 and above aren't supported'.",
-    "The unsupported-API list on the DataFrame support page is collapsible; it was read in full from the page HTML at retrieval."
+    "The unsupported-API list on the DataFrame support page is collapsible; it was read in full from the page HTML at retrieval.",
+    "No explicit Snowpark Connect documentation was found for mergeInto, lateralJoin, toArrow, the native DataFrame.plot API, or zipWithIndex."
    ],
    "provider": "other",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "spark-connect",
@@ -8456,6 +9317,94 @@
      "runtimes": [
       "snowpark-connect-1.51.0"
      ]
+    },
+    {
+     "feature": "connect-artifacts",
+     "applies_to": "all",
+     "status": "partial",
+     "note": "addArtifact and addArtifacts are listed as partial-compatibility SparkSession APIs.",
+     "quote": "SparkSession | addArtifact(*path) | Adds an artifact to the session. ... SparkSession | addArtifacts(*path) | Adds artifacts to the session.",
+     "source": "https://docs.snowflake.com/en/developer-guide/snowpark-connect/snowpark-connect-dataframe-support",
+     "runtimes": [
+      "snowpark-connect-1.51.0"
+     ]
+    },
+    {
+     "feature": "connect-checkpoint",
+     "applies_to": "all",
+     "status": "unsupported",
+     "note": "Dataset checkpoint and localCheckpoint are listed as unsupported APIs.",
+     "quote": "The following Dataset APIs are not currently supported in Snowpark Connect for Spark. ... checkpoint() | Returns a checkpointed version of this Dataset. ... localCheckpoint() | Locally checkpoints a Dataset and returns the new Dataset.",
+     "source": "https://docs.snowflake.com/en/developer-guide/snowpark-connect/snowpark-connect-dataset-support",
+     "runtimes": [
+      "snowpark-connect-1.51.0"
+     ]
+    },
+    {
+     "feature": "map-apply-in-pandas",
+     "applies_to": "all",
+     "status": "supported",
+     "note": "Snowpark Connect documents mapInPandas and grouped applyInPandas operations.",
+     "quote": "For grouped operations, applyInPandas applies a pandas function to each group of a grouped DataFrame:",
+     "source": "https://docs.snowflake.com/en/developer-guide/snowpark-connect/snowpark-connect-udfs",
+     "runtimes": [
+      "snowpark-connect-1.51.0"
+     ]
+    },
+    {
+     "feature": "python-udtf",
+     "applies_to": "all",
+     "status": "supported",
+     "note": "Snowpark Connect supports Python user-defined table functions.",
+     "quote": "You can define scalar UDFs, user-defined table functions (UDTFs), and vectorized UDTFs in Python.",
+     "source": "https://docs.snowflake.com/en/developer-guide/snowpark-connect/snowpark-connect-udfs",
+     "runtimes": [
+      "snowpark-connect-1.51.0"
+     ]
+    },
+    {
+     "feature": "connect-udtf",
+     "applies_to": "all",
+     "status": "supported",
+     "note": "Python UDTFs can be registered and invoked through the Snowpark Connect session.",
+     "quote": "Define a table function with the @udtf decorator, implement eval to yield one or more output rows per input, then register the class with spark.udtf.register().",
+     "source": "https://docs.snowflake.com/en/developer-guide/snowpark-connect/snowpark-connect-udfs",
+     "runtimes": [
+      "snowpark-connect-1.51.0"
+     ]
+    },
+    {
+     "feature": "connect-python-udf",
+     "applies_to": "all",
+     "status": "supported",
+     "note": "Snowpark Connect supports Python UDFs defined with Spark Connect functions.",
+     "quote": "Define a UDF with the @udf decorator from pyspark.sql.connect.functions and use it directly in DataFrame column expressions:",
+     "source": "https://docs.snowflake.com/en/developer-guide/snowpark-connect/snowpark-connect-udfs",
+     "runtimes": [
+      "snowpark-connect-1.51.0"
+     ]
+    },
+    {
+     "feature": "drop-duplicates-within-watermark",
+     "applies_to": "all",
+     "status": "unsupported",
+     "note": "dropDuplicatesWithinWatermark is listed as an unsupported DataFrame API.",
+     "quote": "The following APIs are not currently supported in Snowpark Connect for Spark. ... DataFrame | dropDuplicatesWithinWatermark([subset]) | Returns a new DataFrame with duplicate rows removed within watermark. Streaming only.",
+     "source": "https://docs.snowflake.com/en/developer-guide/snowpark-connect/snowpark-connect-dataframe-support",
+     "runtimes": [
+      "snowpark-connect-1.51.0"
+     ]
+    },
+    {
+     "feature": "apply-in-arrow",
+     "applies_to": "all",
+     "status": "partial",
+     "note": "Snowpark Connect documents mapInArrow but does not document applyInArrow.",
+     "quote": "You can use mapInArrow to apply a function that processes entire Arrow record batches rather than individual rows.",
+     "source": "https://docs.snowflake.com/en/developer-guide/snowpark-connect/snowpark-connect-udfs",
+     "runtimes": [
+      "snowpark-connect-1.51.0"
+     ]
     }
    ]
   },
@@ -8517,7 +9466,7 @@
     "No Java version or Spark Connect statement found for the native engine."
    ],
    "provider": "other",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "iceberg",
@@ -8625,10 +9574,11 @@
    ],
    "open_questions": [
     "Release dates in the Gluten table differ from the native table (e.g. 3.5.4 'JUNE 2025' vs 'FEB 2025'); recorded as written per page.",
-    "The IBM Cloud SaaS version list for the Gluten engine could not be read (HTTP 500)."
+    "The IBM Cloud SaaS version list for the Gluten engine could not be read (HTTP 500).",
+    "No watsonx.data documentation was found for Spark Connect, adaptive query execution, Structured Streaming, pandas API on Spark, Python UDTFs, or VARIANT."
    ],
    "provider": "other",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "native-acceleration",
@@ -8676,6 +9626,19 @@
      "note": "Gluten only supports Parquet and partially supports ORC.",
      "quote": "Currently, Apache Gluten only support Parquet file format and partially support ORC.",
      "source": "https://www.ibm.com/docs/en/SSK0MP_2.4.x/lh-over/topics/glutn_overview.html",
+     "runtimes": [
+      "wxd-gluten-spark-4.0",
+      "wxd-gluten-spark-3.5.4",
+      "wxd-gluten-spark-3.4.4"
+     ]
+    },
+    {
+     "feature": "merge-into",
+     "applies_to": "all",
+     "status": "supported",
+     "note": "The Gluten-accelerated engine documents accelerated MERGE INTO writes for Delta and Parquet tables.",
+     "quote": "Faster Delta and Parquet writing using UPDATE, DELETE, MERGE INTO, INSERT, and CREATE TABLE AS SELECT, including wide tables that contain thousands of columns.",
+     "source": "https://www.ibm.com/docs/en/watsonxdata/premium/2.4.x?topic=components-apache-gluten-accelerated-spark-engine",
      "runtimes": [
       "wxd-gluten-spark-4.0",
       "wxd-gluten-spark-3.5.4",
@@ -8734,7 +9697,7 @@
     "Sources are IBM's public docs source repo on GitHub (ibm-cloud-docs/AnalyticsEngine), which renders at cloud.ibm.com/docs/AnalyticsEngine; 'in IBM Analytics Engine' brand placeholders appear as keyrefs in the raw source."
    ],
    "provider": "other",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "other:service-deprecated",
@@ -9165,10 +10128,13 @@
     "The engine version page (last updated Jul 08, 2026) gives no per-version status or end-of-support; every listed engine is recorded as 'supported' and the newest (esr-5.3.0) as 'current'.",
     "Release dates are taken from the release-note pages that first list an engine (2025-11-12, 2026-01-26, 2026-04-15); dates for esr-5.3.0, esr-4.9.x, esr-3.8.0 and older engines were not found.",
     "esr-2.x engines (Spark 3.3.1) are listed back to esr-2.1; only esr-2.9.0 is included here.",
-    "Which engine versions support Fusion, and Python versions per engine, are not stated on the engine version page."
+    "Which engine versions support Fusion, and Python versions per engine, are not stated on the engine version page.",
+    "No EMR Serverless Spark documentation was found for Spark Connect, Python UDTFs, Python data sources, collations, SQL scripting, pipe syntax, or metric views.",
+    "The product documents PySpark streaming jobs but does not explicitly identify them as Structured Streaming in the public page reviewed.",
+    "The April 2026 release note's GPU support applies to the Ray engine, not the Spark engine."
    ],
    "provider": "other",
-   "retrieved": "2026-11-22",
+   "retrieved": "2026-12-02",
    "claims": [
     {
      "feature": "native-acceleration",
@@ -9519,6 +10485,90 @@
      "note": "EMR Serverless Spark overrides some Spark defaults (e.g. spark.sql.sources.partitionOverwriteMode, spark.sql.mapKeyDedupPolicy) on all engine versions.",
      "quote": "These overrides apply to all engine versions (esr-2.x through esr-5.x) and may cause job behavior to differ from open-source Spark.",
      "source": "https://www.alibabacloud.com/help/en/emr/emr-serverless-spark/product-overview/engine-version-introduction",
+     "runtimes": [
+      "esr-5.3.0",
+      "esr-5.2.0",
+      "esr-5.1.0",
+      "esr-5.0.0",
+      "esr-4.9.1",
+      "esr-4.9.0",
+      "esr-4.8.0",
+      "esr-4.7.0",
+      "esr-4.6.0",
+      "esr-4.5.1",
+      "esr-4.5.0",
+      "esr-4.4.1",
+      "esr-4.4.0",
+      "esr-4.3.0",
+      "esr-4.2.0",
+      "esr-4.1.1",
+      "esr-4.1.0",
+      "esr-4.0.0",
+      "esr-3.8.0",
+      "esr-3.7.0",
+      "esr-3.6.0",
+      "esr-3.5.0",
+      "esr-3.4.1",
+      "esr-3.4.0",
+      "esr-3.3.1",
+      "esr-3.3.0",
+      "esr-3.2.0",
+      "esr-3.1.1",
+      "esr-3.1.0",
+      "esr-3.0.1",
+      "esr-3.0.0",
+      "esr-2.9.0"
+     ]
+    },
+    {
+     "feature": "merge-into",
+     "applies_to": "all",
+     "status": "supported",
+     "note": "EMR Serverless Spark documents MERGE INTO for Delta Lake tables; the first supporting engine version is not stated.",
+     "quote": "Delta Lake supports DML operations such as UPDATE, DELETE, and MERGE INTO.",
+     "source": "https://www.alibabacloud.com/help/en/emr/emr-serverless-spark/use-cases/using-delta-lake",
+     "runtimes": [
+      "esr-5.3.0",
+      "esr-5.2.0",
+      "esr-5.1.0",
+      "esr-5.0.0",
+      "esr-4.9.1",
+      "esr-4.9.0",
+      "esr-4.8.0",
+      "esr-4.7.0",
+      "esr-4.6.0",
+      "esr-4.5.1",
+      "esr-4.5.0",
+      "esr-4.4.1",
+      "esr-4.4.0",
+      "esr-4.3.0",
+      "esr-4.2.0",
+      "esr-4.1.1",
+      "esr-4.1.0",
+      "esr-4.0.0",
+      "esr-3.8.0",
+      "esr-3.7.0",
+      "esr-3.6.0",
+      "esr-3.5.0",
+      "esr-3.4.1",
+      "esr-3.4.0",
+      "esr-3.3.1",
+      "esr-3.3.0",
+      "esr-3.2.0",
+      "esr-3.1.1",
+      "esr-3.1.0",
+      "esr-3.0.1",
+      "esr-3.0.0",
+      "esr-2.9.0"
+     ]
+    },
+    {
+     "feature": "aqe",
+     "applies_to": "all",
+     "status": "partial",
+     "note": "Celeborn documents handling for adaptive query execution, but the first supporting engine version is not stated.",
+     "quote": "Adaptive Query Execution (AQE): When handling skewed partitions in Sub-Reducers, Celeborn automatically sorts data and supports reading partition data based on the Map range of Spark.",
+     "source": "https://www.alibabacloud.com/help/en/emr/emr-serverless-spark/product-overview/celeborn-introduction",
      "runtimes": [
       "esr-5.3.0",
       "esr-5.2.0",
