@@ -147,12 +147,14 @@ flowchart TD
   B -->|yes| C["Use the built-ins.<br/>Want a reusable name? A SQL function"]:::a
   B -->|no| D{"Does it need Python<br/>(a library, a model, a parser)?"}:::q
   D -->|"no, and the job is Scala or Java"| E["A Scala or Java UDF"]:::a
-  D -->|yes| F{"Can it work on a<br/>whole batch at once?"}:::q
-  F -->|yes| G["@arrow_udf or @pandas_udf"]:::a
-  F -->|"no, one value at a time"| H["@udf"]:::a
+  D -->|yes| G["@arrow_udf or @arrow_udtf<br/>(the default)"]:::a
+  G -.->|"the logic is already pandas code"| P["@pandas_udf"]:::a
+  G -.->|"it needs LATERAL or analyze()"| H["@udtf"]:::a
 ```
 
-Built-ins first, then a SQL function, then a JVM UDF, then Python, and in Python the batch-at-a-time decorators before the row-at-a-time one. The shape doesn't change that order, but it does change what's on offer, because not every language has every shape.
+Built-ins first, then a SQL function, then a JVM UDF, then Python, and in Python, Arrow first. The shape doesn't change that order, but it does change what's on offer, because not every language has every shape.
+
+Within Python, the default is `@arrow_udf` for scalar and aggregate functions and `@arrow_udtf` for table functions. Your function gets a whole batch (up to 10,000 rows by default) as a pyarrow array or record batch, works on it with `pyarrow.compute`, and returns Arrow, so nothing is converted to pandas or to Python objects on the way in or out. The other decorators are for specific reasons. `@pandas_udf` is for logic that's already pandas code, and it changes some types on the way in: an integer column with a null in the batch arrives as `float64`, where Arrow keeps it `int32`. A plain `@udtf` is for a table function you call per row with `LATERAL` or one that needs `analyze()`, neither of which an Arrow UDTF supports on 4.3.0. A plain `@udf` is for logic that really is one value at a time when you'd rather not write the loop yourself. Since 4.2, `@udf` and `@udtf` are fed by Arrow too, but your code still sees one row per call.
 
 ---
 
@@ -160,10 +162,10 @@ Built-ins first, then a SQL function, then a JVM UDF, then Python, and in Python
 
 | Shape | What it's for | PySpark | SQL | Scala | Java |
 |---|---|---|---|---|---|
-| **Scalar**: one row in, one value out | cleaning, parsing, scoring a single value | `@udf`, `@pandas_udf`, `@arrow_udf` | `CREATE FUNCTION ... RETURN expr` | `functions.udf` | `UDF1`...`UDF22` + `spark.udf().register` |
-| **Aggregate**: many rows in, one value out | a statistic Spark doesn't have | grouped `@pandas_udf`, `@arrow_udf` | none (only scalar and table functions) | `Aggregator` + `functions.udaf` | `Aggregator` + `functions.udaf` |
-| **Table**: one row in, many rows out | exploding, splitting, generating | `@udtf`, `@arrow_udtf` | `CREATE FUNCTION ... RETURNS TABLE` | no API; a UDF returning an array, exploded | a Hive `GenericUDTF` (needs Hive support) |
-| **Table in, table out**: a partitioned, sorted table in | stateful logic per key | `@udtf` with a `TABLE` argument and `PARTITION BY` | none | none (`groupByKey` + `flatMapGroups` on a Dataset) | none (same) |
+| **Scalar**: one row in, one value out | cleaning, parsing, scoring a single value | `@arrow_udf` (the default), `@pandas_udf`, `@udf` | `CREATE FUNCTION ... RETURN expr` | `functions.udf` | `UDF1`...`UDF22` + `spark.udf().register` |
+| **Aggregate**: many rows in, one value out | a statistic Spark doesn't have | `@arrow_udf` (the default), grouped `@pandas_udf` | none (only scalar and table functions) | `Aggregator` + `functions.udaf` | `Aggregator` + `functions.udaf` |
+| **Table**: one row in, many rows out | exploding, splitting, generating | `@arrow_udtf` (the default, called with `TABLE(...)`), `@udtf` (for `LATERAL`) | `CREATE FUNCTION ... RETURNS TABLE` | no API; a UDF returning an array, exploded | a Hive `GenericUDTF` (needs Hive support) |
+| **Table in, table out**: a partitioned, sorted table in | stateful logic per key | `@arrow_udtf` or `@udtf` with a `TABLE` argument and `PARTITION BY` | none | none (`groupByKey` + `flatMapGroups` on a Dataset) | none (same) |
 
 The gaps in that table are not a typo. Python UDTFs arrived in [Spark 3.5](https://spark.apache.org/docs/latest/api/python/tutorial/sql/python_udtf.html), picked up `analyze()` and keyword arguments in 4.0, and `@arrow_udtf` and `@arrow_udf` in 4.1; SQL functions are documented from the [4.0.1 docs](https://spark.apache.org/docs/4.0.1/sql-ref-syntax-ddl-create-sql-function.html) onward.
 
@@ -310,6 +312,16 @@ def slug_arrow(s: pa.Array) -> pa.Array:
 
 All five return the same slugs. The three Python versions differ in what your function receives per call: a single string for `@udf` (Arrow carries the batch, but your code still runs once per row), a `pandas.Series` for `@pandas_udf`, and a `pyarrow.Array` for `@arrow_udf`, which is the distinction [the UDF benchmark](https://systemsnull.net/posts/data-engineering-ai/pyspark-udf-showdown) spent most of its time on.
 
+Of the three, `@arrow_udf` is the one to start with. The part that trips people up is that it's written with [`pyarrow.compute`](https://arrow.apache.org/docs/python/api/compute.html) (the `pc.` functions above) instead of pandas methods: `pc.utf8_lower` instead of `.str.lower()`, `pc.replace_substring_regex` instead of `.str.replace`. Most string, maths and date operations have a `pc` function; when one doesn't, `s.to_pylist()` gives you plain Python values and `pa.array(...)` turns your results back into an array. There's also an iterator form, which gets all of a task's batches in one call, so setup (loading a model, opening a client) runs once per task instead of once per batch:
+
+```python
+@arrow_udf("string")
+def slug_iter(batches: Iterator[pa.Array]) -> Iterator[pa.Array]:
+    pattern = r"[^A-Za-z]+"  # a model or a client would be loaded here, once
+    for s in batches:
+        yield pc.utf8_lower(pc.replace_substring_regex(pc.utf8_trim_whitespace(s), pattern, "-"))
+```
+
 ### Step 2: Many rows in, one value out
 
 Aggregate UDFs (UDAFs, if you enjoy acronyms) take a whole group and return one value. Spark doesn't have a geometric mean, so it makes a decent example, though it's also a good reminder to check for a built-in expression first, because `exp(avg(ln(x)))` is the same number:
@@ -373,7 +385,31 @@ You call a UDTF in the `FROM` clause, and `LATERAL` is what lets it read a colum
 ...
 ```
 
-The plan runs it in `ArrowEvalPythonUDTF`, the table-function twin of `ArrowEvalPython`. In fairness to SQL, though, this particular parse doesn't need Python, and a SQL table function gets identical rows out of `split`, `explode` and two regexes:
+The plan runs it in `ArrowEvalPythonUDTF`, the table-function twin of `ArrowEvalPython`: since 4.2 a plain `@udtf` is fed by Arrow too, but `eval` still gets one row at a time. An Arrow UDTF (`@arrow_udtf`, Spark 4.1+) gets the whole batch as a pyarrow `RecordBatch` and yields Arrow tables, and it's the one to start with. It has one catch for this example: it can't be the right-hand side of a `LATERAL` join (`[LATERAL_JOIN_WITH_ARROW_UDTF_UNSUPPORTED] LATERAL JOIN with Arrow-optimized user-defined table functions (UDTFs) is not supported.`), so instead of being called once per order, it takes the orders as a `TABLE` argument and carries `order_id` through itself:
+
+```python
+ITEM = r"^\s*(?P<qty>\d+)x\s+(?P<dish>.+?)\s*$"
+
+@arrow_udtf(returnType="order_id int, qty int, dish string")
+class LineItemsArrow:
+    def eval(self, batch: pa.RecordBatch):
+        parts = pc.split_pattern(batch.column("items"), ";")          # a list of parts per order
+        ids = pc.take(batch.column("order_id"), pc.list_parent_indices(parts))
+        m = pc.extract_regex(pc.list_flatten(parts), ITEM)            # null where a part doesn't match
+        ok = pc.is_valid(m)
+        yield pa.table({
+            "order_id": pc.filter(ids, ok),
+            "qty": pc.cast(pc.filter(m.field("qty"), ok), pa.int32()),
+            "dish": pc.replace_substring_regex(pc.filter(m.field("dish"), ok), r"\s+", " "),
+        })
+
+spark.udtf.register("line_items_arrow", LineItemsArrow)
+spark.sql("SELECT * FROM line_items_arrow(TABLE(SELECT order_id, items FROM orders))")
+```
+
+It returns the same rows as `line_items` (the script checks), with the parsing done on the whole batch at once: `split_pattern` turns each order into a list of parts, `list_parent_indices` remembers which order each part came from, and `extract_regex` pulls out the quantity and the dish, giving a null for any part that doesn't match, which `is_valid` filters out. If you need the per-row `LATERAL` form, that's the good reason to use a plain `@udtf`.
+
+In fairness to SQL, though, this particular parse doesn't need Python, and a SQL table function gets identical rows out of `split`, `explode` and two regexes:
 
 ```sql
 CREATE OR REPLACE TEMPORARY FUNCTION line_items_sql(items STRING)
@@ -452,6 +488,40 @@ spark.sql("""
 
 Ana's four orders add up to 13 stamps, so she gets a free dish on November 27 and keeps 3; Bo's five stamps from November 3 expire when he comes back on December 28, so his balance is only that order's 3. The plan is the diagram above, `Exchange` then `Sort` then `ArrowEvalPythonUDTF`, which is worth knowing because `PARTITION BY` is a shuffle; you pay for it like any `groupBy`, and one enormous key still lands on one Python instance. `WITH SINGLE PARTITION` in place of `PARTITION BY` sends the whole table through one instance, which is occasionally what you want and usually a mistake.
 
+The Arrow version is the same class with a different `eval`. It still gets one instance per customer, but each call hands it a batch of that customer's rows as a `RecordBatch`, already in `ordered_on` order, and it yields an Arrow table. Because each order's outcome depends on the one before it, the body still loops over the rows, so the gain here is fewer calls and no row-by-row conversion rather than vectorized maths:
+
+```python
+@arrow_udtf(returnType="customer string, on_date date, event string, stamps int")
+class PunchCardArrow:
+    def __init__(self):
+        self.customer, self.stamps, self.last = None, 0, None
+
+    def eval(self, batch: pa.RecordBatch):
+        out = []
+        for row in batch.to_pylist():  # the rule depends on the previous order, so it loops
+            self.customer = row["customer"]
+            if self.last and (row["ordered_on"] - self.last).days > 30:
+                out.append((self.customer, row["ordered_on"], "expired", self.stamps))
+                self.stamps = 0
+            self.stamps += sum(int(n) for n in re.findall(r"(\d+)x", row["items"]))
+            self.last = row["ordered_on"]
+            while self.stamps >= 10:
+                self.stamps -= 10
+                out.append((self.customer, row["ordered_on"], "free dish", 10))
+        if out:
+            yield events(out)
+
+    def terminate(self):
+        yield events([(self.customer, self.last, "balance", self.stamps)])
+
+def events(rows):
+    customer, on_date, event, stamps = zip(*rows)
+    return pa.table({"customer": customer, "on_date": on_date, "event": event,
+                     "stamps": pa.array(stamps, pa.int32())})
+```
+
+Called the same way (`punch_card_arrow(TABLE(...) PARTITION BY customer ORDER BY ordered_on)`), it returns the same five rows with the same plan.
+
 On the JVM the nearest thing is `groupByKey(...).flatMapGroups(...)` on a typed Dataset, which can do the same job but can't be called from SQL.
 
 ### Step 5: A table whose columns depend on the call (analyze)
@@ -477,7 +547,7 @@ class NoteFields:
 
 <img src={img18} alt="udfs-udtfs-step5-analyze" />
 
-`note_fields(o.notes, 'spice,allergy')` returns `spice` and `allergy` columns, and `note_fields(o.notes, 'allergy')` returns only `allergy`, so you can `WHERE n.allergy IS NOT NULL` on it like any other column (orders 1001 and 1003, peanut and dairy). `AnalyzeResult` can also set `partitionBy`, `orderBy` and `select` for a `TABLE` argument, so a function like `PunchCard` can require its own partitioning instead of trusting every caller to write `PARTITION BY customer`.
+`note_fields(o.notes, 'spice,allergy')` returns `spice` and `allergy` columns, and `note_fields(o.notes, 'allergy')` returns only `allergy`, so you can `WHERE n.allergy IS NOT NULL` on it like any other column (orders 1001 and 1003, peanut and dairy). `AnalyzeResult` can also set `partitionBy`, `orderBy` and `select` for a `TABLE` argument, so a function like `PunchCard` can require its own partitioning instead of trusting every caller to write `PARTITION BY customer`. This is the other good reason for a plain `@udtf`: give an Arrow UDTF an `analyze` method and it fails with `[INVALID_ARROW_UDTF_WITH_ANALYZE] ... Arrow UDTFs do not support the 'analyze' method`, so an Arrow UDTF always needs a fixed `returnType`.
 
 ---
 
@@ -516,7 +586,7 @@ The SQL function's plan is character for character the built-in's, which is the 
 
 ### In Python, hand your function a batch
 
-`@udf` calls your Python function once per value. `@pandas_udf` and `@arrow_udf` call it once per batch (up to 10,000 rows by default, set by `spark.sql.execution.arrow.maxRecordsPerBatch`), with the whole batch as one pandas Series or Arrow array, so the cost of entering Python is paid once per batch instead of once per row. In the same benchmark, arithmetic on 50 million rows took 5.2 s with a pickled `@udf` and 2.2 s with an Arrow-fed `@udf`, against 0.79 s with `@pandas_udf` and 0.73 s with `@arrow_udf`. Between those last two the gap is mostly strings, where `@arrow_udf` was about 1.6x faster, because Arrow keeps strings in one buffer while pandas has traditionally made a Python object per string.
+`@udf` calls your Python function once per value. `@pandas_udf` and `@arrow_udf` call it once per batch (up to 10,000 rows by default, set by `spark.sql.execution.arrow.maxRecordsPerBatch`), with the whole batch as one pandas Series or Arrow array, so the cost of entering Python is paid once per batch instead of once per row. In the same benchmark, arithmetic on 50 million rows took 5.2 s with a pickled `@udf` and 2.2 s with an Arrow-fed `@udf`, against 0.79 s with `@pandas_udf` and 0.73 s with `@arrow_udf`. Between those last two the gap is mostly strings, where `@arrow_udf` was about 1.6x faster, because Arrow keeps strings in one buffer while pandas has traditionally made a Python object per string. Table functions split the same way: `@udtf` calls `eval` once per row, `@arrow_udtf` once per batch.
 
 <img src={img20} alt="udfs-udtfs-basics11-arrow-batches" />
 
@@ -564,10 +634,10 @@ A few of these cost me real time, so here they are with the exact errors.
 
 - **What a UDF is:** your own function, registered so a query can call it like a built-in. The optimizer can't see inside it, and a Python one also has to run in a separate process.
 - **The kinds:** one row to one value is a scalar UDF, a group to one value is an aggregate, one row to many is a table function, and a partitioned table to a table is a UDTF with a `TABLE` argument.
-- **Choosing:** pick the shape from how many rows go in and come out, then the cheapest place that can run it: built-ins, then a SQL function (inlined, fully optimized), then a Scala or Java UDF (in the JVM, opaque), then Python (in a separate worker, opaque).
+- **Choosing:** pick the shape from how many rows go in and come out, then the cheapest place that can run it: built-ins, then a SQL function (inlined, fully optimized), then a Scala or Java UDF (in the JVM, opaque), then Python (in a separate worker, opaque), where `@arrow_udf` and `@arrow_udtf` are the default.
 - **The languages:** SQL has scalar and table functions; Scala and Java have scalar UDFs and `Aggregator`s but no table function API of their own (explode an array in Scala, or use a Hive `GenericUDTF` on a Hive-enabled session); PySpark has every shape, including the only `TABLE` argument form. A function registered in one language can be called from another in the same session.
-- **Writing one:** in Python the decorator decides what your function receives (one value for `@udf`, a pandas Series for `@pandas_udf`, an Arrow array for `@arrow_udf`). UDTFs are classes whose `eval` yields rows, called in `FROM` with `LATERAL`; with `TABLE(...) PARTITION BY ... ORDER BY` you get one instance per key and `terminate()` at the end, and `analyze()` lets a UDTF choose its columns at planning time.
-- **Making it faster:** read the plan; replace the UDF with built-ins or a SQL function if you can; in Python, use the batch decorators; for aggregates, prefer a built-in expression or a JVM `Aggregator` that merges partial results; watch for skewed keys; and move one hot function to Java or Scala with `registerJavaFunction`.
+- **Writing one:** in Python the decorator decides what your function receives (an Arrow array for `@arrow_udf`, the one to start with; a pandas Series for `@pandas_udf`; one value for `@udf`). UDTFs are classes whose `eval` yields rows, called in `FROM`: `@arrow_udtf` gets a `RecordBatch` and yields Arrow tables, and a plain `@udtf` is the one to use when you need `LATERAL` or `analyze()`; with `TABLE(...) PARTITION BY ... ORDER BY` you get one instance per key and `terminate()` at the end, and `analyze()` lets a UDTF choose its columns at planning time.
+- **Making it faster:** read the plan; replace the UDF with built-ins or a SQL function if you can; in Python, use the Arrow decorators; for aggregates, prefer a built-in expression or a JVM `Aggregator` that merges partial results; watch for skewed keys; and move one hot function to Java or Scala with `registerJavaFunction`.
 
 Nearly all of it comes back to the shape and the place: once you know how many rows your logic takes and returns, and which process it has to run in, the right function is usually the only one left.
 
