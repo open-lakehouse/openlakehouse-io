@@ -1,0 +1,105 @@
+---
+title: "VARIANT: a Shape-Shifting Data Type"
+subtitle: "Operationalising semi-structured data transformation on Spark 4.3"
+date: 2026-12-01
+authors: [geir-alstad]
+excerpt: "Spark 4.3 makes VARIANT editable in place. Part 1 of a series on how VARIANT turns ragged, evolving JSON and XML documents into clean, typed tables."
+tags: [spark, variant, semi-structured-data, delta-lake, iceberg, parquet]
+include: [blog]
+kind: post
+originalUrl: "https://geiralstad.substack.com/p/variant-a-shape-shifting-data-type"
+originalPublisher: "Geir Alstad"
+---
+
+import img0 from "./spark-4-3-variant-1.png";
+import img1 from "./spark-4-3-variant-1-figure-1-anatomy.png";
+import img2 from "./spark-4-3-variant-1-figure-2-evolution.png";
+
+*Originally published on [Geir Alstad](https://geiralstad.substack.com/p/variant-a-shape-shifting-data-type), my Substack.*
+
+<img src={img0} alt="VARIANT: a Shape-Shifting Data Type" />
+
+*Semi-structured data with loosely defined and evolving schemas have long been awkward guests at the analytical table and these kinds of data used to cause me daily struggles, not anymore! Apache Spark VARIANT has come to the rescue. Over the past few years VARIANT has become the standard for working with this kind of data, and with Spark 4.3 it can at last be edited in-place. In this series I will show how I used the VARIANT data type to become more efficient and deliver clean data tables for Data Analysts in Gabler AS.*
+
+---
+
+Working with structured data sources is the data engineer’s bread and butter. However, most data in the wild is semi- or partially structured often arriving as documents. In my day job working with pension administration data I encounter such heterogeneous documents daily and have battled long and hard to force relational structure onto them. Examples include reporting documents with varying number of lines, metadata files with varying parameters from one day to the next. These documents often arrive as JSON, or in my case, XML. I often experience that their schemas change without notice. Ragged fields and nested objects are the norm and surprisingly often a value that was a number becomes a string or vice versa. Analysts, meanwhile, expect typed columns they can reason about and make data products and do not care about my struggles.
+
+In production I often created pipelines that parsed the same text repeatedly or maintaining schemas for data I do not control, leaving me with more gray beard and less hair than I probably would have had in other universes.
+
+This series is about how VARIANT made these tasks manageable for me and enabled me to deal with large amounts of ragged, and not-intended-for-analytics documents every day. I will mostly focus on the mechanics of how, starting with Apache Spark 4.3, VARIANT became editable and fully operationalised in my view. I will leave a fuller production example for a later article.
+
+## What the series aims to achieve
+
+In this series I intend to demonstrate a simpler way to work with semi-structured data by way of practical problem statements and runnable code. There are 4 core concepts I intend to explore in what follows:
+
+1. **Documents can be edited while keeping the VARIANT type.** Fields can be inserted, changed and deleted in place, with no unnecessary round trips to text or JSON.
+2. **Whole documents can be reshaped from the inside out.** Deeply nested documents, with numbered fields and inconsistent nesting, become regular structures in a single Spark expression per row, with no Python included.
+3. **Documents can be flattened to relational rows without a pivot.** Records are assembled in-line for each document and exploded last, so nothing has to be grouped across rows to put them back together.
+4. **The reshaping pays off in storage.** A storage layer can store common fields as typed columns only if it can find them and reshaped documents expose them where raw ones hide them.
+
+I begin by discussing what VARIANT is, how it is built, and why editing is the necessary condition enabling the claims. In other words, VARIANT has full CRUD (Create, Read, Update, Delete)!
+
+## Back in my day…
+
+I used to follow the traditional document transformation path by storing each document as text (schema-on-read), thereby placing the primary operational schema evolution burden on me and my engineering team. Documents are stored and nothing is lost. Text also ensures that nothing breaks when the source adds a field. But the engine must serialise on every read and since it does not know the schema, reads are equally slow every time. Further, types flattened to text often carry a hidden cost. Decimals, dates or strings all look alike until someone parses them and explicitly type checks.
+
+The second option was usually to fix a schema when the data is written (schema-on-write). This path is also rife with problems since it essentially required us to know the schema up front, which, as I discovered, was an impossibility. The upside is that the document is unpacked into a struct of neatly typed columns, which is fast to query and easy to understand. The downside is that the process is brittle. New fields were silently dropped or rejected and I often encountered fields that changes types thereby breaking the load. I tried to solve this using Auto Loader, but discovered that the primary write process took so long that the process became unusable. Similarly, in my domain sparse documents often become wide tables of mostly empty columns.
+
+Both techniques required me to choose between flexibility and speed. VARIANT allows me to choose both. I will begin by describing the data type before laying out the rest of the road ahead.
+
+## VARIANT: a self-describing data type
+
+The idea behind VARIANT is simple: parse the document once, keep its full structure, and store it in a form the engine can navigate without parsing it again. Figure 1 shows the anatomy of a stylised VARIANT transformation flow.
+
+<img src={img1} alt="A VARIANT value has two binary parts. Common fields can be shredded into typed columns, while the rest stays self-describing." />
+
+*A VARIANT value has two binary parts. Common fields can be shredded into typed columns, while the rest stays self-describing.*
+
+Fundamentally, VARIANTs are very similar to JSONB a binary representation of JSON and a core principle is the humble key-value pair. The **metadata** (key) is a dictionary of the field names the document uses. The **value** is a compact and *typed* binary encoding of the document itself. To make ideas explicit, every object refers to its field names by an index. The self-describing property guarantees that no schema has to be declared before data is written, and each row can have a different shape from the next.
+
+Because the value is binary rather than text, the engine can jump to the requested field by its path without reading the entire payload. In addition, numbers, decimals, dates and strings retain their types rather than being forced to be stored as text. However, just like text VARIANT accepts whatever the source document provides. And similarly to a struct, it lets the engine find and type a field cheaply. Second, it adds something of its own: the schema is encoded with the data. This enables hand-off to future engineers and ensures continuation of institutional knowledge. Seen in this way, VARIANT offers a kind of compromise between schema-on-write and schema-on-read, with some expected downstream adjustments. This latter point is the job of operational **shredding**.
+
+**Shredding**, or unpacking, is the process of deserialising the binary top level fields into typed fields. Shredding on storage is on by default in Spark 4.3 and has been available on Databricks since DBR 17.3. After top level shredding there remains a potentially long list of idiosyncratic fields. Shredding stores these (partially) unknown or complex fields as a residual VARIANT. Nevertheless, queries that touch common fields get the full benefits of a columnar format, such as statistics and file skipping. This enables the resulting queries to read only the columns needed, while the complex fields remain queryable downstream. This is what is meant by *the file is stored as self-describing*. A very important feature I have used extensively is that I can always rebuild the document from scratch if I discover mistakes or for other reasons have to start over. However, deeply nested documents with fields arranged in arrays or wrapper objects are expensive to discover at write-time. Therefore the engine chooses a best effort path, leaving further downstream discovery to later processes.
+
+## From engine type to open standard
+
+VARIANT began as a type in Apache Spark and has become a common standard within a few years. I was an early adopter of VARIANT in Databricks, I got started in the Summer of 2025 while it was still in public preview. I saw the potential back then, but struggled with the missing features, this is now fixed. Figure 2 intends to illustrate how each version built on the previous towards Spark 4.3.
+
+<img src={img2} alt="From text and rigid schemas to a self-describing, standardised and finally editable type." />
+
+*From text and rigid schemas to a self-describing, standardised and finally editable type.*
+
+The type, its functions and its binary encoding were contributed to Apache Spark and arrived with Spark 4.0, alongside support in Delta Lake 4.0. Other projects then adopted the same encoding rather than inventing their own. Apache Iceberg’s version 3 table format, ratified in June 2025, takes its VARIANT encoding directly from Apache Parquet. The Parquet standard added VARIANT as a logical type in August 2025, together with a specification for shredding. The key take away is that a VARIANT column written by one engine can, for the most part, be read by others. That is interoperability.
+
+This mainstream adoption matters more than any single feature. A data type that only one engine, proprietary or open, understands is a convenience. But types that the file and table formats themselves define is infrastructure, and these are safe to build on. It also raises a practical question: if the format is shared, and is infrastructure, how complete is it?
+
+## Does it CRUD?
+
+Despite all that progress, VARIANT up to Spark 4.2 had one glaring missing feature. It could be created, read, inspected and exploded into rows, but not edited. It was missing Update from the fundamental CRUD (Create, Read, Update, Delete) operations. To update a field, users had to convert to text or JSON. Then patch and parse it again, or convert it into a map and convert back to VARIANT. This process was brittle and introduced errors and loss of information, precisely what was intended.
+
+Spark 4.3 closes this gap with four new functions: insert, set, delete and null-cleaning. Each takes a document and returns a new one, without the type switching. The change sounds modest, the consequences are huge. Until now, reshaping a document meant taking it apart then reassembling the pieces afterwards, often with joins or pivots across rows. Now this process can be applied *to* the document *at runtime*, where all its parts still sit together. Nothing has to be grouped across rows to put a record back together.
+
+That shift, from “explode, then repair” to “repair, then explode”, is the general operational path followed by this series. Data reaches a common format, VARIANT, as early as possible. It is transformed inside that format, explored to learn what it actually contains, and exploded into rows only when the document is fully known.
+
+## The road goes ever on and on
+
+The rest of the series will progress as follows:
+
+- **Assembling the VARIANT Workbench** builds a pinned environment, one Spark session that works locally and on Databricks, demonstrates how JSON and XML documents can be parsed as VARIANT, and generalized toolbox that the rest of the examples rely on. It also sets out how open-source Spark compares with Databricks.
+- **VARIANT Goes Full CRUD** demonstrates that VARIANT has matured. It creates, reads, updates and deletes fields in a single document, and shows null handling that may catch people out.
+- **VARIANT as Origami** demonstrates how we can extend VARIANT handling in the normal Spark fashion. It combines the editing functions with higher-order functions, turning numbered fields into aligned arrays in-line at process time.
+- **VARIANT Re-rooted to Explode** demonstrates expansion to deconstruct, or multiplex to singleplex conversion. It re-roots each document under its report type, assembles each record inside it and explodes last, removing the need for explode-then-pivot operations.
+- **VARIANT Takes the Stand** checks whether the new functions uphold the previous contract: it compares the new functions with the workarounds they replace, measures what storage shreds before and after reshaping, and records where the functions run today.
+
+All examples are synthetic, built to have the awkward shapes of real payloads but not their volume. The claims concern what the functions make possible: fewer moving parts, and work that stays inside the document. Whether that is faster on a given workload is for each reader to measure, but the last article intends to help you get started. Happy VARIANTing!
+
+## Sources
+
+- Databricks, [Introducing the Open Variant Data Type in Delta Lake and Apache Spark](https://www.databricks.com/blog/introducing-open-variant-data-type-delta-lake-and-apache-spark)
+- Databricks, [Introducing Variant: A New Open Standard for Semi-Structured Data in Apache Parquet, Delta Lake, and Apache Iceberg](https://www.databricks.com/blog/introducing-variant-new-open-standard-semi-structured-data-apache-parquettm-delta-lake)
+- Apache Parquet, [Variant type and Variant Shredding](https://parquet.apache.org/docs/file-format/types/variantshredding/)
+- Apache Parquet blog, [Variant Type in Apache Parquet for Semi-Structured Data](https://parquet.apache.org/blog/2026/02/27/variant-type-in-apache-parquet-for-semi-structured-data/)
+- Apache Iceberg blog, [Semi-Structured Data in Apache Iceberg: Meet the Variant Type](https://iceberg.apache.org/blog/variant-in-apache-iceberg/)
+- Snowflake engineering blog, [The Apache Iceberg Variant Type](https://www.snowflake.com/en/engineering-blog/apache-iceberg-v3-variant-type/)
+- Databricks documentation, [Use variant shredding to optimize performance](https://docs.databricks.com/aws/en/tables/features/variant-shredding)
