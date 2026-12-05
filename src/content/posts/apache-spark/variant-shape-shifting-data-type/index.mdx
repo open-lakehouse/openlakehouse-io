@@ -11,11 +11,13 @@ originalUrl: "https://geiralstad.substack.com/p/variant-a-shape-shifting-data-ty
 originalPublisher: "Geir Alstad"
 ---
 
-import img0 from "./variant-anatomy.png";
-import img1 from "./variant-evolution.png";
+import img0 from "./spark-4-3-variant-1.png";
+import img1 from "./spark-4-3-variant-1-figure-1-anatomy.png";
+import img2 from "./spark-4-3-variant-1-figure-2-evolution.png";
 
 *Originally published on [Geir Alstad](https://geiralstad.substack.com/p/variant-a-shape-shifting-data-type), my Substack.*
 
+<img src={img0} alt="VARIANT: a Shape-Shifting Data Type" />
 
 *Semi-structured data with loosely defined and evolving schemas have long been awkward guests at the analytical table and these kinds of data used to cause me daily struggles, not anymore! Apache Spark VARIANT has come to the rescue. Over the past few years VARIANT has become the standard for working with this kind of data, and with Spark 4.3 it can at last be edited in-place. In this series I will show how I used the VARIANT data type to become more efficient and deliver clean data tables for Data Analysts in Gabler AS.*
 
@@ -50,9 +52,9 @@ Both techniques required me to choose between flexibility and speed. VARIANT all
 
 The idea behind VARIANT is simple: parse the document once, keep its full structure, and store it in a form the engine can navigate without parsing it again. Figure 1 shows the anatomy of a stylised VARIANT transformation flow.
 
-<img src={img0} alt="Figure 1: Anatomy of a VARIANT. A VARIANT value has two binary parts. Common fields can be shredded into typed columns, while the rest stays self-describing." />
+<img src={img1} alt="A VARIANT value has two binary parts. Common fields can be shredded into typed columns, while the rest stays self-describing." />
 
-*Figure 1: Anatomy of a VARIANT. A VARIANT value has two binary parts. Common fields can be shredded into typed columns, while the rest stays self-describing.*
+*A VARIANT value has two binary parts. Common fields can be shredded into typed columns, while the rest stays self-describing.*
 
 Fundamentally, VARIANTs are very similar to JSONB a binary representation of JSON and a core principle is the humble key-value pair. The **metadata** (key) is a dictionary of the field names the document uses. The **value** is a compact and *typed* binary encoding of the document itself. To make ideas explicit, every object refers to its field names by an index. The self-describing property guarantees that no schema has to be declared before data is written, and each row can have a different shape from the next.
 
@@ -64,9 +66,9 @@ Because the value is binary rather than text, the engine can jump to the request
 
 VARIANT began as a type in Apache Spark and has become a common standard within a few years. I was an early adopter of VARIANT in Databricks, I got started in the Summer of 2025 while it was still in public preview. I saw the potential back then, but struggled with the missing features, this is now fixed. Figure 2 intends to illustrate how each version built on the previous towards Spark 4.3.
 
-<img src={img1} alt="Figure 2: From text and rigid schemas to a self-describing, standardised and finally editable type." />
+<img src={img2} alt="From text and rigid schemas to a self-describing, standardised and finally editable type." />
 
-*Figure 2: From text and rigid schemas to a self-describing, standardised and finally editable type.*
+*From text and rigid schemas to a self-describing, standardised and finally editable type.*
 
 The type, its functions and its binary encoding were contributed to Apache Spark and arrived with Spark 4.0, alongside support in Delta Lake 4.0. Other projects then adopted the same encoding rather than inventing their own. Apache Iceberg’s version 3 table format, ratified in June 2025, takes its VARIANT encoding directly from Apache Parquet. The Parquet standard added VARIANT as a logical type in August 2025, together with a specification for shredding. The key take away is that a VARIANT column written by one engine can, for the most part, be read by others. That is interoperability.
 
