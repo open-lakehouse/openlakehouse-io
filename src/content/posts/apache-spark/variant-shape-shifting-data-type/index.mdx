@@ -86,7 +86,7 @@ That shift, from “explode, then repair” to “repair, then explode”, is th
 
 The rest of the series will progress as follows:
 
-- **Assembling the VARIANT Workbench** builds a pinned environment, one Spark session that works locally and on Databricks, demonstrates how JSON and XML documents can be parsed as VARIANT, and generalized toolbox that the rest of the examples rely on. It also sets out how open-source Spark compares with Databricks.
+- **Assembling the VARIANT Workbench** builds the tools to get repeatable, idempotent results and shows how one Spark session, opened and closed the same way in every notebook, lets the same code run locally and on Databricks. It also demonstrates how JSON and XML documents become VARIANT and introduces the helpers the rest of the series relies on.
 - **VARIANT Goes Full CRUD** demonstrates that VARIANT has matured. It creates, reads, updates and deletes fields in a single document, and shows null handling that may catch people out.
 - **VARIANT as Origami** demonstrates how we can extend VARIANT handling in the normal Spark fashion. It combines the editing functions with higher-order functions, turning numbered fields into aligned arrays in-line at process time.
 - **VARIANT Re-rooted to Explode** demonstrates expansion to deconstruct, or multiplex to singleplex conversion. It re-roots each document under its report type, assembles each record inside it and explodes last, removing the need for explode-then-pivot operations.
