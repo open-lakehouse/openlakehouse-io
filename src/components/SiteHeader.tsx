@@ -1,92 +1,42 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import logoUrl from "@/assets/bundled/olai-logo-white.png";
 import { ThemeToggle } from "./ThemeToggle";
 import { Link, useLocation } from "react-router-dom";
-import { Menu, X, ChevronDown, Cpu, BookOpen, Bot, Layers, ShieldCheck, Workflow } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { GUIDE_NAV } from "@/content/agentic";
+import { SITE_NAV, type SiteNavItem } from "./site-nav";
+import { SiteNavDropdown } from "./SiteNavDropdown";
 
-type TechItem = { name: string; url: string };
-type TechCategory = {
-  slug: string;
-  title: string;
-  icon: typeof Cpu;
-  items: TechItem[];
-};
+const desktopLinkClass =
+  "px-3 py-2 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors";
+const mobileLinkClass =
+  "block w-full px-4 py-4 text-lg font-medium text-foreground/90 hover:text-foreground hover:bg-accent/50 rounded-md transition-colors";
 
-const techCategories: TechCategory[] = [
-  {
-    slug: "compute-engines",
-    title: "Compute Engines",
-    icon: Cpu,
-    items: [
-      { name: "Apache Spark", url: "https://spark.apache.org" },
-      { name: "Apache Flink", url: "https://flink.apache.org" },
-      { name: "DataFusion", url: "https://datafusion.apache.org" },
-    ],
-  },
-  {
-    slug: "catalogs",
-    title: "Catalogs",
-    icon: BookOpen,
-    items: [
-      { name: "Unity Catalog", url: "https://unitycatalog.io" },
-      { name: "Apache Polaris", url: "https://polaris.apache.org" },
-      { name: "Lakekeeper", url: "https://docs.lakekeeper.io/" },
-    ],
-  },
-  {
-    slug: "agentic",
-    title: "Agentic",
-    icon: Bot,
-    items: [
-      { name: "MLflow", url: "https://mlflow.org" },
-      { name: "Omnigent", url: "https://omnigent.ai/" },
-    ],
-  },
-  {
-    slug: "lakehouse-formats",
-    title: "Lakehouse Table Formats",
-    icon: Layers,
-    items: [
-      { name: "Apache Iceberg", url: "https://iceberg.apache.org" },
-      { name: "Delta Lake", url: "https://delta.io" },
-      { name: "Apache Hudi", url: "https://hudi.apache.org" },
-    ],
-  },
-  {
-    slug: "orchestration",
-    title: "Orchestration",
-    icon: Workflow,
-    items: [
-      { name: "Apache Airflow", url: "https://airflow.apache.org" },
-      { name: "Temporal", url: "https://temporal.io" },
-    ],
-  },
-  {
-    slug: "open-governance",
-    title: "Open Governance",
-    icon: ShieldCheck,
-    items: [
-      { name: "OpenLineage", url: "/technologies/open-governance#open-lineage" },
-      { name: "Policies", url: "/technologies/open-governance#open-policies" },
-      { name: "ABAC", url: "/technologies/open-governance" },
-    ],
-  },
-];
+const NavItemLink = ({ item, className, onNavigate }: {
+  item: Extract<SiteNavItem, { kind: "link" }>;
+  className: string;
+  onNavigate?: () => void;
+}) => item.fullPageLoad ? (
+  <a href={item.href} className={className}>{item.label}</a>
+) : (
+  <Link to={item.href} className={className} onClick={onNavigate}>{item.label}</Link>
+);
 
 export const SiteHeader = () => {
-  const { pathname } = useLocation();
+  const { key: locationKey } = useLocation();
   const [open, setOpen] = useState(false);
-  const [techOpen, setTechOpen] = useState(false);
-  const [mobileTechOpen, setMobileTechOpen] = useState(false);
+  // At most one group is expanded per layout. Desktop and mobile track it
+  // separately so resizing never carries an open dropdown across layouts.
+  const [desktopMenu, setDesktopMenu] = useState<string | null>(null);
+  const [mobileMenu, setMobileMenu] = useState<string | null>(null);
+  const mobileToggleRef = useRef<HTMLButtonElement>(null);
 
-  // Close on route change
+  // Close on every navigation, including links to another section of this page.
   useEffect(() => {
     setOpen(false);
-    setTechOpen(false);
-    setMobileTechOpen(false);
-  }, [pathname]);
+    setDesktopMenu(null);
+    setMobileMenu(null);
+  }, [locationKey]);
 
   // Lock body scroll when menu open
   useEffect(() => {
@@ -96,21 +46,19 @@ export const SiteHeader = () => {
     };
   }, [open]);
 
-  const desktopLinkClass =
-    "px-3 py-2 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors";
-  const mobileLinkClass =
-    "block w-full px-4 py-4 text-lg font-medium text-foreground/90 hover:text-foreground hover:bg-accent/50 rounded-md transition-colors";
-
-  const LearnLink = ({ className, mobile }: { className: string; mobile?: boolean }) => (
-    <Link to="/learn" className={className} onClick={() => mobile && setOpen(false)}>
-      Learn
-    </Link>
-  );
+  const closeIf = (id: string) => (current: string | null) => (current === id ? null : current);
+  const closeMobileNav = () => setOpen(false);
 
   return (
     <header
       className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/60 backdrop-blur-2xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/40"
-      onMouseLeave={() => setTechOpen(false)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && open) {
+          setOpen(false);
+          setMobileMenu(null);
+          mobileToggleRef.current?.focus();
+        }
+      }}
     >
       <div className="container flex h-16 items-center justify-between">
         <Link to="/" className="flex items-center group">
@@ -122,54 +70,18 @@ export const SiteHeader = () => {
         </Link>
 
         {/* Desktop nav */}
-        <nav className="hidden md:flex items-center gap-1">
-          <div
-            className="relative"
-            onMouseEnter={() => setTechOpen(true)}
-          >
-            <Link
-              to="/technologies"
-              className={cn(desktopLinkClass, "inline-flex items-center gap-1")}
-              aria-haspopup="true"
-              aria-expanded={techOpen}
-            >
-              Technologies
-              <ChevronDown
-                className={cn("h-3.5 w-3.5 transition-transform", techOpen && "rotate-180")}
-              />
-            </Link>
-          </div>
-          <div className="group relative">
-            <Link
-              to="/agentic-lakehouse"
-              className={cn(desktopLinkClass, "inline-flex items-center gap-1")}
-              aria-haspopup="true"
-            >
-              Guides
-              <ChevronDown className="h-3.5 w-3.5 transition-transform group-hover:rotate-180 group-focus-within:rotate-180" />
-            </Link>
-            <div className="invisible absolute left-1/2 top-full z-50 w-80 -translate-x-1/2 pt-2 opacity-0 transition-opacity group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
-              <ul className="rounded-xl border border-border bg-popover p-2 shadow-2xl">
-                {GUIDE_NAV.map((g) => (
-                  <li key={g.href}>
-                    <Link to={g.href} className="block rounded-lg px-3 py-2.5 hover:bg-primary/10">
-                      <span className="text-sm font-semibold text-foreground">{g.label}</span>
-                      <span className="mt-0.5 block text-xs text-muted-foreground">{g.blurb}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-          <Link to="/reference-architectures" className={desktopLinkClass}>
-            Architectures
-          </Link>
-          <Link to="/blog" className={desktopLinkClass}>Blog</Link>
-          <Link to="/podcast" className={desktopLinkClass}>Podcast</Link>
-          <LearnLink className={desktopLinkClass} />
-          {/* MediaWiki behind a vercel.json rewrite, not an SPA route: full page load. */}
-          <a href="/wiki/Main_Page" className={desktopLinkClass}>Wiki</a>
-          <Link to="/community" className={desktopLinkClass}>Community</Link>
+        <nav aria-label="Main navigation" className="hidden md:flex h-full items-center gap-1">
+          {SITE_NAV.map((item) => item.kind === "group" ? (
+            <SiteNavDropdown
+              key={item.id}
+              group={item}
+              open={desktopMenu === item.id}
+              onOpen={() => setDesktopMenu(item.id)}
+              onClose={() => setDesktopMenu(closeIf(item.id))}
+            />
+          ) : (
+            <NavItemLink key={item.href} item={item} className={desktopLinkClass} />
+          ))}
           <ThemeToggle />
         </nav>
 
@@ -177,11 +89,16 @@ export const SiteHeader = () => {
         <div className="flex md:hidden items-center gap-1">
           <ThemeToggle />
           <button
+            ref={mobileToggleRef}
             type="button"
             aria-label={open ? "Close menu" : "Open menu"}
             aria-expanded={open}
             aria-controls="mobile-nav"
-            onClick={() => setOpen((v) => !v)}
+            onClick={() => {
+              setOpen((value) => !value);
+              setMobileMenu(null);
+              setDesktopMenu(null);
+            }}
             className="relative inline-flex h-10 w-10 items-center justify-center rounded-full hover:bg-accent transition-colors"
           >
             <Menu
@@ -200,104 +117,31 @@ export const SiteHeader = () => {
         </div>
       </div>
 
-      {/* Desktop mega menu — overlays content below the header instead of pushing it */}
-      <div
-        className={cn(
-          "hidden md:block absolute left-0 right-0 top-full overflow-hidden border-border/40 bg-background/90 backdrop-blur-xl transition-[max-height,opacity,border-color] duration-300 ease-out",
-          techOpen ? "max-h-[600px] opacity-100 border-t border-b" : "max-h-0 opacity-0 border-t-0 border-b-0 pointer-events-none",
-        )}
-        onMouseEnter={() => setTechOpen(true)}
-      >
-        <div className="container py-8">
-          <div className="grid grid-cols-3 gap-x-8 gap-y-6">
-            {techCategories.map((cat) => (
-              <Link
-                key={cat.slug}
-                to={`/technologies/${cat.slug}`}
-                onClick={() => setTechOpen(false)}
-                className="inline-flex w-fit rounded-md px-2 py-1 text-sm font-semibold tracking-tight text-foreground transition-all hover:text-primary hover:bg-primary/10 hover:shadow-[0_0_20px_hsl(var(--primary)/0.35)]"
-              >
-                {cat.title}
-              </Link>
-            ))}
-          </div>
-        </div>
-
-      </div>
-
-
-      {/* Mobile nav panel */}
+      {/* Mobile nav panel: overlays the page (like the desktop dropdowns) so
+          opening or closing it never shifts content, which would throw off
+          scrolling to a section link. */}
       <div
         id="mobile-nav"
+        aria-hidden={!open}
         className={cn(
-          "md:hidden overflow-y-auto border-t border-border/40 bg-background/95 backdrop-blur-xl transition-[max-height,opacity] duration-300 ease-out",
-          open ? "max-h-[calc(100vh-4rem)] opacity-100" : "max-h-0 opacity-0",
+          "md:hidden absolute inset-x-0 top-full overflow-y-auto border-t border-border/40 bg-background/95 backdrop-blur-xl transition-[max-height,opacity,visibility] duration-300 ease-out",
+          open ? "max-h-[calc(100dvh-4rem)] visible opacity-100 border-b" : "max-h-0 invisible opacity-0",
         )}
       >
-        <nav className="container flex flex-col gap-1 py-4">
-          {/* Compound Technologies item */}
-          <div>
-            <div className="flex items-stretch rounded-md overflow-hidden">
-              <Link
-                to="/technologies"
-                onClick={() => setOpen(false)}
-                className="flex-1 px-4 py-4 text-lg font-medium text-foreground/90 hover:text-foreground hover:bg-accent/50 transition-colors"
-              >
-                Technologies
-              </Link>
-              <button
-                type="button"
-                aria-label={mobileTechOpen ? "Collapse technologies" : "Expand technologies"}
-                aria-expanded={mobileTechOpen}
-                onClick={() => setMobileTechOpen((v) => !v)}
-                className="px-4 inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent/50 transition-colors"
-              >
-                <ChevronDown
-                  className={cn("h-5 w-5 transition-transform", mobileTechOpen && "rotate-180")}
-                />
-              </button>
-            </div>
-            <div
-              className={cn(
-                "overflow-hidden transition-[max-height,opacity] duration-300 ease-out",
-                mobileTechOpen ? "max-h-[1200px] opacity-100" : "max-h-0 opacity-0",
-              )}
-            >
-              <div className="pl-3 pr-1 pb-2 space-y-1">
-                {techCategories.map((cat) => (
-                  <Link
-                    key={cat.slug}
-                    to={`/technologies/${cat.slug}`}
-                    onClick={() => setOpen(false)}
-                    className="flex items-center gap-2 px-3 py-2 text-sm font-semibold text-foreground/90 hover:text-foreground hover:bg-accent/40 rounded-md"
-                  >
-                    <cat.icon className="h-4 w-4 text-primary" />
-                    {cat.title}
-                  </Link>
-                ))}
-              </div>
-
-            </div>
-          </div>
-
-          {GUIDE_NAV.map((g) => (
-            <Link key={g.href} to={g.href} className={mobileLinkClass} onClick={() => setOpen(false)}>
-              {g.label}
-            </Link>
+        <nav aria-label="Mobile navigation" className="container flex flex-col gap-1 py-4">
+          {SITE_NAV.map((item) => item.kind === "group" ? (
+            <SiteNavDropdown
+              key={item.id}
+              group={item}
+              open={mobileMenu === item.id}
+              mobile
+              onOpen={() => setMobileMenu(item.id)}
+              onClose={() => setMobileMenu(closeIf(item.id))}
+              onNavigate={closeMobileNav}
+            />
+          ) : (
+            <NavItemLink key={item.href} item={item} className={mobileLinkClass} onNavigate={closeMobileNav} />
           ))}
-          <Link to="/blog" className={mobileLinkClass} onClick={() => setOpen(false)}>
-            Blog
-          </Link>
-          <Link to="/podcast" className={mobileLinkClass} onClick={() => setOpen(false)}>
-            Podcast
-          </Link>
-          <LearnLink className={mobileLinkClass} mobile />
-          <a href="/wiki/Main_Page" className={mobileLinkClass}>
-            Wiki
-          </a>
-          <Link to="/community" className={mobileLinkClass} onClick={() => setOpen(false)}>
-            Community
-          </Link>
         </nav>
       </div>
     </header>
