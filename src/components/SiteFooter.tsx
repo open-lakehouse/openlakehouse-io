@@ -108,8 +108,8 @@ export const SiteFooter = () => {
                 </Link>
               </li>
               <li>
-                {/* The wiki is served by MediaWiki (vercel.json rewrite), not the SPA, so use a full page load. */}
-                <a href="/wiki/Main_Page" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
+                {/* The wiki is its own site on a subdomain, not an SPA route. */}
+                <a href="https://wiki.openlakehouse.io/wiki/Main_Page" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
                   Open Lakehouse Wiki
                 </a>
               </li>

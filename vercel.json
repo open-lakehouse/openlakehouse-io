@@ -2,23 +2,24 @@
   "cleanUrls": true,
   "redirects": [
     {
-      "source": "/wiki/",
-      "destination": "/wiki/Main_Page",
-      "permanent": true
-    }
-  ],
-  "rewrites": [
-    {
       "source": "/wiki",
-      "destination": "https://wiki-origin.systemsnull.net/wiki/"
+      "destination": "https://wiki.openlakehouse.io/wiki/Main_Page",
+      "permanent": true
+    },
+    {
+      "source": "/wiki/",
+      "destination": "https://wiki.openlakehouse.io/wiki/Main_Page",
+      "permanent": true
     },
     {
       "source": "/wiki/:path*",
-      "destination": "https://wiki-origin.systemsnull.net/wiki/:path*"
+      "destination": "https://wiki.openlakehouse.io/wiki/:path*",
+      "permanent": true
     },
     {
       "source": "/w/:path*",
-      "destination": "https://wiki-origin.systemsnull.net/w/:path*"
+      "destination": "https://wiki.openlakehouse.io/wiki/Main_Page",
+      "permanent": true
     }
   ]
 }

@@ -82,5 +82,5 @@ Allow: /
 
 Sitemap: https://openlakehouse.io/sitemap.xml
 
-# Open Lakehouse Wiki (MediaWiki at /wiki, sitemap rebuilt every 6 hours)
-Sitemap: https://openlakehouse.io/w/sitemap/sitemap-index-openlakehouse.xml
+# The Open Lakehouse Wiki moved to https://wiki.openlakehouse.io; its robots.txt
+# and sitemap belong on that host. /wiki and /w here redirect there.
