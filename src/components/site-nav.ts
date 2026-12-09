@@ -44,7 +44,7 @@ export type SiteNavItem =
       kind: "link";
       label: string;
       href: string;
-      /** Served outside the SPA (e.g. by a rewrite), so it needs a full page load. */
+      /** Served outside the SPA (another site or a rewrite), so it needs a full page load. */
       fullPageLoad?: boolean;
     };
 
@@ -161,7 +161,7 @@ export const SITE_NAV: SiteNavItem[] = [
   { kind: "link", label: "Blog", href: "/blog" },
   { kind: "link", label: "Podcast", href: "/podcast" },
   { kind: "link", label: "Learn", href: "/learn" },
-  // MediaWiki behind a vercel.json rewrite, not an SPA route.
-  { kind: "link", label: "Wiki", href: "/wiki/Main_Page", fullPageLoad: true },
+  // The wiki is its own site on a subdomain; vercel.json redirects old /wiki links there.
+  { kind: "link", label: "Wiki", href: "https://wiki.openlakehouse.io/wiki/Main_Page", fullPageLoad: true },
   { kind: "link", label: "Community", href: "/community" },
 ];
