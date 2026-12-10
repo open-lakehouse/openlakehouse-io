@@ -26,9 +26,9 @@ export const SHOW = {
   tagline:
     "A weekly data engineering podcast on the latest open source news: query engines, data catalogs, open table formats, orchestrators, and streaming.",
   description:
-    "A weekly data engineering podcast on the latest open source news: query engines, data catalogs, open table formats, orchestrators, and streaming. Hosted by Lisa Cao and Scott Haines.",
+    "A weekly data engineering podcast on the latest open source news: query engines, data catalogs, open table formats, orchestrators, and streaming. Hosted by Lisa N. Cao and Scott Haines.",
   hostSlugs: ["lisa-cao", "scott-haines"],
-  hostNames: ["Lisa Cao", "Scott Haines"],
+  hostNames: ["Lisa N. Cao", "Scott Haines"],
   spotifyId: "4k97PCeKwCIyrWLYXVijSZ",
   spotifyUrl: "https://open.spotify.com/show/4k97PCeKwCIyrWLYXVijSZ",
   appleUrl: "https://podcasts.apple.com/us/podcast/this-week-in-open-lakehouse/id6817521501",
