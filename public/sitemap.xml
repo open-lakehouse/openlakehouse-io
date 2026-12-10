@@ -147,6 +147,12 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://openlakehouse.io/blog/iceberg/embeddings-vector-type</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://openlakehouse.io/blog/apache-spark/top-10-data-engines-2026</loc>
     <lastmod>2026-11-22</lastmod>
     <changefreq>monthly</changefreq>
@@ -246,6 +252,16 @@
   </url>
   <url>
     <loc>https://openlakehouse.io/authors/benjamin-mathew</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.4</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/authors/daniel-tenedorio</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.4</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/authors/geir-alstad</loc>
     <changefreq>monthly</changefreq>
     <priority>0.4</priority>
   </url>

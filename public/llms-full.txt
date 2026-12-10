@@ -4,6 +4,970 @@
 
 Full text of every published article on this site, concatenated for LLM
 retrieval and citation. Curated index: /llms.txt
+The Open Lakehouse Wiki is published separately: https://wiki.openlakehouse.io/llms-full.txt
+
+---
+
+# Embeddings Get a Real Vector Type in the Open Lakehouse
+
+URL: https://openlakehouse.io/blog/iceberg/embeddings-vector-type
+Date: 2026-12-03
+Category: Iceberg
+
+Embeddings are how AI systems find things. Semantic search, retrieval-augmented generation, and agents that pull in relevant context or memory all work by comparing vectors. More and more of those vectors live in lakehouse tables, next to the data they describe. Yet until now, the lakehouse had no type for them. Today an embedding is usually just an `ARRAY<FLOAT>` column, and nothing in the schema says how long it is or whether its values are valid.
+
+That's starting to change. In early November, the Apache Parquet community voted to add `FINITE_VECTOR`, a standard logical type for fixed-length lists of numbers. Apache Iceberg, Delta Lake, and Apache Spark are each defining a vector type on top of it. The goal is to define the contract once, in Parquet, and have every table format and engine map to it instead of inventing its own.
+
+## Where `ARRAY<FLOAT>` falls short
+
+When a model produces embeddings of a fixed dimension, storing them as `ARRAY<FLOAT>` throws that knowledge away. The schema allows lists of any length with null elements, so readers must treat every row as if it could be different, even when every row has exactly 768 elements.
+
+On top of this, every consumer must also take responsibility to check invariants. If truncated writes produce the wrong number of elements, or failed normalization steps produce NaN values, this can break index builds or quietly skew similarity rankings.
+
+A vector type fixes both problems. The schema promises the dimension and rules out nulls and NaN, so engines and index builders downstream can stop checking every row.
+
+## `FINITE_VECTOR` adds guarantees to the list layout Parquet already has
+
+`FINITE_VECTOR(num_elements)` is an annotation on Parquet's standard three-level list structure, and it guarantees that every non-null value holds exactly the specified number of required, finite elements. Here is a nullable column of 768-dimension float embeddings, as the [spec](https://github.com/apache/parquet-format/blob/ec90dd4661ff1c4d77f06b5b5232c5aedf68ffc5/LogicalTypes.md#finite-vectors) defines it:
+
+```text
+optional group embedding (FINITE_VECTOR(768)) {
+  repeated group list {
+    required float element;
+  }
+}
+```
+
+The spec spells out the contract:
+
+- Every non-null vector has exactly `num_elements` elements, and `num_elements` must be greater than zero, so a non-null vector is never empty.
+- A vector can be null if the column allows it, but its elements are always required.
+- Every element is finite. For `FLOAT`, `DOUBLE`, and `FLOAT16`, that rules out NaN and infinite values.
+
+Elements can be `BOOLEAN`, `FLOAT`, `DOUBLE`, `INT32` or `INT64` (plain, or annotated as `INTEGER` or `DECIMAL`), or a `FIXED_LEN_BYTE_ARRAY` annotated as `FLOAT16` or `DECIMAL`.
+
+Because the physical layout is an ordinary list, existing tools keep working. Writers also set the legacy `LIST` converted type, so a reader that has never heard of `FINITE_VECTOR` sees a list of numbers.
+
+Pages, encodings, and statistics are those of the element column, so dictionary encoding and `BYTE_STREAM_SPLIT` behave exactly as they do today.
+
+The magic happens when readers that understand the annotation take advantage of it. The [Apache Arrow C++ and Python implementation](https://github.com/apache/arrow/pull/55348) reads a `FINITE_VECTOR(n)` column directly as `fixed_size_list<element: T not null>[n]`. The [Java implementation](https://github.com/apache/parquet-java/pull/3876) validates vectors when writing and checks them when reading.
+
+The [vote](https://lists.apache.org/thread/fm2373y1d0pk20x6rw8jdkl6kwvfoc32) passed with seven binding and eleven non-binding +1 votes and no objections, and [the spec change](https://github.com/apache/parquet-format/pull/624) merged on November 10.
+
+### Why the spec bans NaN and infinity
+
+Banning non-finite values was the most debated part of the design, and the final spec puts that guarantee in storage. I'm glad the storage layer took this strict position. A healthy embedding model doesn't emit NaN or infinity, so seeing one means something upstream broke. Catching it at write time, next to the job that produced it, beats discovering it later in a corrupted index.
+
+## Apache Iceberg adds `vector(E, D)` to the v4 spec
+
+Apache Iceberg builds on this new functionality: its draft v4 spec adds a `vector(E, D)` primitive type, where every non-null value holds exactly D non-null, finite elements of type E, and Parquet data files store it as `FINITE_VECTOR(D)` with the field ID on the outer group.
+
+The proposal is tracked in [apache/iceberg#18297](https://github.com/apache/iceberg/issues/18297), the spec change is [apache/iceberg#18416](https://github.com/apache/iceberg/pull/18416), and the Java `VectorType` API is [apache/iceberg#18676](https://github.com/apache/iceberg/pull/18676). In schema JSON, a vector is a string like `"vector(float, 768)"`.
+
+The core element types are `int`, `long`, `float`, and `double`.
+
+A few table-level rules follow from how vectors get used:
+
+- Vectors have no min/max bounds. Lexicographic bounds over coordinates can't prune a similarity search, and extra metadata cost to represent this is not needed.
+- Vectors can't be partition sources, primary keys, or unique-constraint fields, and their default values must be null.
+- The dimension can never change. The element type can widen, for example from `float` to `double`, and readers convert older files without changing any values.
+- The spec doesn't promote list columns to vectors, even when every row has D elements, so adopting the type means writing a new vector column.
+
+The vector type is still under active discussion and review.
+
+## Delta Lake is drafting a specification as well
+
+Apache Parquet's `FINITE_VECTOR` logical type provides a standard representation for fixed-length vectors with non-null, finite elements. Building on that work, Delta Lake has published a draft RFC for a native vector type. The proposal uses the same Parquet layout as the vector type proposed for Iceberg v4, with the goal of keeping the formats aligned at the file level. The [Delta RFC](https://github.com/delta-io/delta/issues/8392) is still a draft, so its design and compatibility details may change.
+
+The draft currently lists `int`, `long`, `float`, and `double` as element types and leaves room for future additions. In the [Iceberg discussion](https://lists.apache.org/thread/fgqq8jwvb1qj9kskk3qxssxlvk2nn4x7), contributors have also asked that the set remain open so types such as `float16` and `int8` could be considered without defining a new outer vector type. Those lower-precision types are not a settled commitment in either format yet. Both efforts are evolving in public specifications and discussions.
+
+## Apache Spark proposes a `VECTOR(N, T)` SQL type
+
+[SPARK-58787](https://issues.apache.org/jira/browse/SPARK-58787), a Spark Project Improvement Proposal (SPIP), adds a native SQL type for dense, fixed-dimension numeric vectors: `VECTOR(<dimension>, <coordinate type>)`.
+
+For example, creating a table with an embedding column might look like this:
+
+```sql
+CREATE TABLE documents (
+  id BIGINT,
+  body STRING,
+  embedding VECTOR(768, FLOAT)
+);
+```
+
+Coordinates can be `INT`, `BIGINT`, `FLOAT`, or `DOUBLE`, and there's no default, so both parameters are required.
+
+The dimension is part of the type, so `VECTOR(768, FLOAT)` and `VECTOR(1536, FLOAT)` are different types, and coordinates are never null.
+
+Putting the dimension first follows the emerging SQL standard proposal.
+
+The same type is `VectorType(FloatType, 768)` in Scala and `VectorType(FloatType(), 768)` in PySpark.
+
+Conversions are explicit: a cast from an array checks the length, rejects null coordinates and coordinates that can't be cast to the target type, and reports the expected and actual dimensions when it fails. A vector always converts back to an array, and an operation that can't keep the dimension returns an array.
+
+Spark won't infer that an existing Parquet list column is a vector; you opt in with a cast:
+
+```sql
+INSERT INTO documents
+SELECT id, body, CAST(embedding_array AS VECTOR(768, FLOAT))
+FROM staging_documents;
+```
+
+The SPIP leaves NaN and infinity representable on purpose, as they are for `FLOAT` and `DOUBLE`. As a result, writes of these values to Parquet would fail since `FINITE_VECTOR` forbids them on disk.
+
+This proposal is still under discussion on the [Spark dev list](https://lists.apache.org/thread/tr04707snmmmg9dwcqq4z81lrjj72mv8). With `FINITE_VECTOR` merged, the vote is the next step, followed by the implementation.
+
+## What you can run in Spark 4.2 today
+
+You don't need the new type to search embeddings in Spark. Spark 4.2.0 shipped seven vector functions that work on `ARRAY<FLOAT>`: `vector_cosine_similarity`, `vector_inner_product`, `vector_l2_distance`, `vector_norm`, `vector_normalize`, `vector_avg`, and `vector_sum`, all registered in [Spark 4.2.0's function registry](https://github.com/apache/spark/blob/v4.2.0/sql/catalyst/src/main/scala/org/apache/spark/sql/catalyst/analysis/FunctionRegistry.scala#L594-L600). It also added `NEAREST BY` joins for batch top-K search ([SPARK-56395](https://issues.apache.org/jira/browse/SPARK-56395)). This script uses both in a local Spark session:
+
+```python
+from pyspark.sql import SparkSession
+
+spark = SparkSession.builder.master("local[1]").appName("vector-search").getOrCreate()
+
+spark.sql("""
+  CREATE OR REPLACE TEMP VIEW documents AS
+  SELECT * FROM VALUES
+    (1, 'Delta Lake constraints', array(0.9F, 0.1F, 0.0F)),
+    (2, 'Parquet encodings',      array(0.1F, 0.9F, 0.1F)),
+    (3, 'Iceberg v4 types',       array(0.0F, 0.2F, 0.9F))
+  AS documents(id, body, embedding)
+""")
+
+spark.sql("""
+  CREATE OR REPLACE TEMP VIEW queries AS
+  SELECT * FROM VALUES
+    (100, array(0.8F, 0.2F, 0.0F)),
+    (200, array(0.1F, 0.1F, 0.9F))
+  AS queries(query_id, embedding)
+""")
+
+spark.sql("""
+  SELECT q.query_id, d.id, d.body
+  FROM queries q
+  JOIN documents d
+    APPROX NEAREST 1 BY SIMILARITY vector_cosine_similarity(q.embedding, d.embedding)
+  ORDER BY q.query_id
+""").show(truncate=False)
+
+spark.stop()
+```
+
+It prints the nearest document for each query:
+
+```text
++--------+---+----------------------+
+|query_id|id |body                  |
++--------+---+----------------------+
+|100     |1  |Delta Lake constraints|
+|200     |3  |Iceberg v4 types      |
++--------+---+----------------------+
+```
+
+`APPROX` lets the optimizer pick a faster strategy when one exists, such as an index once Spark supports them. `EXACT` always computes the exact top K by brute force. A `VECTOR` type would give these features typed input, so a comparison between a 768-dimension column and a 1536-dimension one would show up in the schema before the query runs.
+
+## One embedding column at every layer
+
+Here's one nullable, 768-dimension float embedding column declared at each layer, and where each piece stands:
+
+| **Layer** | **Declaration** | **Status (December 3, 2026)** |
+| :-- | :-- | :-- |
+| Apache Spark | `VECTOR(768, FLOAT)` | SPIP open ([SPARK-58787](https://issues.apache.org/jira/browse/SPARK-58787)) |
+| Apache Iceberg | `vector(float, 768)` | v4 spec change in review ([#18416](https://github.com/apache/iceberg/pull/18416)) |
+| Delta Lake | Aligning with Iceberg's Parquet layout | Draft RFC published ([delta-io/delta#8392](https://github.com/delta-io/delta/issues/8392)) |
+| Apache Parquet | `FINITE_VECTOR(768)` over a list of required floats | Merged ([#624](https://github.com/apache/parquet-format/pull/624)) |
+| Apache Arrow | `fixed_size_list<element: float not null>[768]` | Parquet mapping in review ([#55348](https://github.com/apache/arrow/pull/55348)) |
+
+The parameter order differs: Spark puts the dimension first to follow the emerging SQL standard proposal, while Iceberg's `vector(E, D)` puts the element type first.
+
+The table formats and engines are all mapping, or planning to map, to the same Parquet and Arrow representations, so a vector written by one engine keeps its meaning when another engine reads it.
+
+## Frequently asked questions
+
+### Do I need to rewrite my existing `ARRAY<FLOAT>` columns?
+
+Only if you want the guarantees. Iceberg and Spark both treat vectors as opt-in: Iceberg doesn't promote list columns to vectors, and Spark won't infer a vector from a Parquet list. Adopting the type means writing a new vector column, for example with a cast.
+
+### Will tools that don't know `FINITE_VECTOR` break?
+
+No. Writers also mark the column with Parquet's legacy `LIST` converted type, so an older reader sees an ordinary list of numbers.
+
+### Does `FINITE_VECTOR` make scans faster?
+
+Gains will come when readers use the guarantees, such as Arrow reading the column straight into a `FixedSizeList`, and from consumers that no longer validate every row.
+
+### Can I store `float16` or `int8` embeddings?
+
+In Parquet, yes: `FINITE_VECTOR` allows `FLOAT16` elements, and int8 values fit in `INT32` with an 8-bit `INTEGER` annotation. Iceberg is still deciding whether v4 exposes them as element types, and Spark's SPIP leaves low-precision coordinates out of its first version.
+
+## Where to weigh in
+
+Parquet's part is done, and the rest is being decided on public mailing lists and pull requests right now, so this is a good time to get involved:
+
+- Test and review the Parquet implementations in [parquet-java](https://github.com/apache/parquet-java/pull/3876) and [Arrow](https://github.com/apache/arrow/pull/55348).
+- Weigh in on Iceberg's [float16 and int8 thread](https://lists.apache.org/thread/fgqq8jwvb1qj9kskk3qxssxlvk2nn4x7), and review the [v4 spec change](https://github.com/apache/iceberg/pull/18416) and the [Java](https://github.com/apache/iceberg/pull/18676) `VectorType`.
+- Review the draft [Delta Lake vector RFC](https://github.com/delta-io/delta/issues/8392).
+- Comment on [SPARK-58787](https://issues.apache.org/jira/browse/SPARK-58787), and watch dev@spark.apache.org for the SPIP vote.
+
+Embeddings have been second-class data in the lakehouse, stored as generic lists and checked by convention. A vector type that means the same thing in every format and engine is how they become first-class, and it's worth getting right once.
+
+## Thanks
+
+Many people across these projects contributed to this work. Among them, thanks to Rok Mihevc for driving `FINITE_VECTOR` through the Parquet community and implementing it in Arrow, to Antoine Pitrou for merging the spec change, and to Divjot Arora for the `parquet-java` implementation. In Iceberg, thanks to Yan Yan for the vector type proposal and spec change, to Philipp Fischbeck for the Java `VectorType`, and to Russell Spitzer for leading the element-type discussion. Thanks to Uroš Stanković for the Spark SPIP, to Huaxin Gao and Holden Karau for offering to help, and to Andrei Tserakhau for starting the Delta Lake RFC.
+
+---
+
+# VARIANT: a Shape-Shifting Data Type
+
+URL: https://geiralstad.substack.com/p/variant-a-shape-shifting-data-type
+Republished at: https://openlakehouse.io/blog/apache-spark/variant-shape-shifting-data-type
+Original publisher: Geir Alstad
+Date: 2026-12-01
+Category: Apache Spark
+
+import img0 from "./spark-4-3-variant-1.png";
+import img1 from "./spark-4-3-variant-1-figure-1-anatomy.png";
+import img2 from "./spark-4-3-variant-1-figure-2-evolution.png";
+
+*Originally published on [Geir Alstad](https://geiralstad.substack.com/p/variant-a-shape-shifting-data-type), my Substack.*
+
+<img src={img0} alt="VARIANT: a Shape-Shifting Data Type" />
+
+*Semi-structured data with loosely defined and evolving schemas have long been awkward guests at the analytical table and these kinds of data used to cause me daily struggles, not anymore! Apache Spark VARIANT has come to the rescue. Over the past few years VARIANT has become the standard for working with this kind of data, and with Spark 4.3 it can at last be edited in-place. In this series I will show how I used the VARIANT data type to become more efficient and deliver clean data tables for Data Analysts in Gabler AS.*
+
+---
+
+Working with structured data sources is the data engineer’s bread and butter. However, most data in the wild is semi- or partially structured often arriving as documents. In my day job working with pension administration data I encounter such heterogeneous documents daily and have battled long and hard to force relational structure onto them. Examples include reporting documents with varying number of lines, metadata files with varying parameters from one day to the next. These documents often arrive as JSON, or in my case, XML. I often experience that their schemas change without notice. Ragged fields and nested objects are the norm and surprisingly often a value that was a number becomes a string or vice versa. Analysts, meanwhile, expect typed columns they can reason about and make data products and do not care about my struggles.
+
+In production I often created pipelines that parsed the same text repeatedly or maintaining schemas for data I do not control, leaving me with more gray beard and less hair than I probably would have had in other universes.
+
+This series is about how VARIANT made these tasks manageable for me and enabled me to deal with large amounts of ragged, and not-intended-for-analytics documents every day. I will mostly focus on the mechanics of how, starting with Apache Spark 4.3, VARIANT became editable and fully operationalised in my view. I will leave a fuller production example for a later article.
+
+## What the series aims to achieve
+
+In this series I intend to demonstrate a simpler way to work with semi-structured data by way of practical problem statements and runnable code. There are 4 core concepts I intend to explore in what follows:
+
+1. **Documents can be edited while keeping the VARIANT type.** Fields can be inserted, changed and deleted in place, with no unnecessary round trips to text or JSON.
+2. **Whole documents can be reshaped from the inside out.** Deeply nested documents, with numbered fields and inconsistent nesting, become regular structures in a single Spark expression per row, with no Python included.
+3. **Documents can be flattened to relational rows without a pivot.** Records are assembled in-line for each document and exploded last, so nothing has to be grouped across rows to put them back together.
+4. **The reshaping pays off in storage.** A storage layer can store common fields as typed columns only if it can find them and reshaped documents expose them where raw ones hide them.
+
+I begin by discussing what VARIANT is, how it is built, and why editing is the necessary condition enabling the claims. In other words, VARIANT has full CRUD (Create, Read, Update, Delete)!
+
+## Back in my day…
+
+I used to follow the traditional document transformation path by storing each document as text (schema-on-read), thereby placing the primary operational schema evolution burden on me and my engineering team. Documents are stored and nothing is lost. Text also ensures that nothing breaks when the source adds a field. But the engine must serialise on every read and since it does not know the schema, reads are equally slow every time. Further, types flattened to text often carry a hidden cost. Decimals, dates or strings all look alike until someone parses them and explicitly type checks.
+
+The second option was usually to fix a schema when the data is written (schema-on-write). This path is also rife with problems since it essentially required us to know the schema up front, which, as I discovered, was an impossibility. The upside is that the document is unpacked into a struct of neatly typed columns, which is fast to query and easy to understand. The downside is that the process is brittle. New fields were silently dropped or rejected and I often encountered fields that changes types thereby breaking the load. I tried to solve this using Auto Loader, but discovered that the primary write process took so long that the process became unusable. Similarly, in my domain sparse documents often become wide tables of mostly empty columns.
+
+Both techniques required me to choose between flexibility and speed. VARIANT allows me to choose both. I will begin by describing the data type before laying out the rest of the road ahead.
+
+## VARIANT: a self-describing data type
+
+The idea behind VARIANT is simple: parse the document once, keep its full structure, and store it in a form the engine can navigate without parsing it again. Figure 1 shows the anatomy of a stylised VARIANT transformation flow.
+
+<img src={img1} alt="A VARIANT value has two binary parts. Common fields can be shredded into typed columns, while the rest stays self-describing." />
+
+*A VARIANT value has two binary parts. Common fields can be shredded into typed columns, while the rest stays self-describing.*
+
+Fundamentally, VARIANTs are very similar to JSONB a binary representation of JSON and a core principle is the humble key-value pair. The **metadata** (key) is a dictionary of the field names the document uses. The **value** is a compact and *typed* binary encoding of the document itself. To make ideas explicit, every object refers to its field names by an index. The self-describing property guarantees that no schema has to be declared before data is written, and each row can have a different shape from the next.
+
+Because the value is binary rather than text, the engine can jump to the requested field by its path without reading the entire payload. In addition, numbers, decimals, dates and strings retain their types rather than being forced to be stored as text. However, just like text VARIANT accepts whatever the source document provides. And similarly to a struct, it lets the engine find and type a field cheaply. Second, it adds something of its own: the schema is encoded with the data. This enables hand-off to future engineers and ensures continuation of institutional knowledge. Seen in this way, VARIANT offers a kind of compromise between schema-on-write and schema-on-read, with some expected downstream adjustments. This latter point is the job of operational **shredding**.
+
+**Shredding**, or unpacking, is the process of deserialising the binary top level fields into typed fields. Shredding on storage is on by default in Spark 4.3 and has been available on Databricks since DBR 17.3. After top level shredding there remains a potentially long list of idiosyncratic fields. Shredding stores these (partially) unknown or complex fields as a residual VARIANT. Nevertheless, queries that touch common fields get the full benefits of a columnar format, such as statistics and file skipping. This enables the resulting queries to read only the columns needed, while the complex fields remain queryable downstream. This is what is meant by *the file is stored as self-describing*. A very important feature I have used extensively is that I can always rebuild the document from scratch if I discover mistakes or for other reasons have to start over. However, deeply nested documents with fields arranged in arrays or wrapper objects are expensive to discover at write-time. Therefore the engine chooses a best effort path, leaving further downstream discovery to later processes.
+
+## From engine type to open standard
+
+VARIANT began as a type in Apache Spark and has become a common standard within a few years. I was an early adopter of VARIANT in Databricks, I got started in the Summer of 2025 while it was still in public preview. I saw the potential back then, but struggled with the missing features, this is now fixed. Figure 2 intends to illustrate how each version built on the previous towards Spark 4.3.
+
+<img src={img2} alt="From text and rigid schemas to a self-describing, standardised and finally editable type." />
+
+*From text and rigid schemas to a self-describing, standardised and finally editable type.*
+
+The type, its functions and its binary encoding were contributed to Apache Spark and arrived with Spark 4.0, alongside support in Delta Lake 4.0. Other projects then adopted the same encoding rather than inventing their own. Apache Iceberg’s version 3 table format, ratified in June 2025, takes its VARIANT encoding directly from Apache Parquet. The Parquet standard added VARIANT as a logical type in August 2025, together with a specification for shredding. The key take away is that a VARIANT column written by one engine can, for the most part, be read by others. That is interoperability.
+
+This mainstream adoption matters more than any single feature. A data type that only one engine, proprietary or open, understands is a convenience. But types that the file and table formats themselves define is infrastructure, and these are safe to build on. It also raises a practical question: if the format is shared, and is infrastructure, how complete is it?
+
+## Does it CRUD?
+
+Despite all that progress, VARIANT up to Spark 4.2 had one glaring missing feature. It could be created, read, inspected and exploded into rows, but not edited. It was missing Update from the fundamental CRUD (Create, Read, Update, Delete) operations. To update a field, users had to convert to text or JSON. Then patch and parse it again, or convert it into a map and convert back to VARIANT. This process was brittle and introduced errors and loss of information, precisely what was intended.
+
+Spark 4.3 closes this gap with four new functions: insert, set, delete and null-cleaning. Each takes a document and returns a new one, without the type switching. The change sounds modest, the consequences are huge. Until now, reshaping a document meant taking it apart then reassembling the pieces afterwards, often with joins or pivots across rows. Now this process can be applied *to* the document *at runtime*, where all its parts still sit together. Nothing has to be grouped across rows to put a record back together.
+
+That shift, from “explode, then repair” to “repair, then explode”, is the general operational path followed by this series. Data reaches a common format, VARIANT, as early as possible. It is transformed inside that format, explored to learn what it actually contains, and exploded into rows only when the document is fully known.
+
+## The road goes ever on and on
+
+The rest of the series will progress as follows:
+
+- **Assembling the VARIANT Workbench** builds the tools to get repeatable, idempotent results and shows how one Spark session, opened and closed the same way in every notebook, lets the same code run locally and on Databricks. It also demonstrates how JSON and XML documents become VARIANT and introduces the helpers the rest of the series relies on.
+- **VARIANT Goes Full CRUD** demonstrates that VARIANT has matured. It creates, reads, updates and deletes fields in a single document, and shows null handling that may catch people out.
+- **VARIANT as Origami** demonstrates how we can extend VARIANT handling in the normal Spark fashion. It combines the editing functions with higher-order functions, turning numbered fields into aligned arrays in-line at process time.
+- **VARIANT Re-rooted to Explode** demonstrates expansion to deconstruct, or multiplex to singleplex conversion. It re-roots each document under its report type, assembles each record inside it and explodes last, removing the need for explode-then-pivot operations.
+- **VARIANT Takes the Stand** checks whether the new functions uphold the previous contract: it compares the new functions with the workarounds they replace, measures what storage shreds before and after reshaping, and records where the functions run today.
+
+All examples are synthetic, built to have the awkward shapes of real payloads but not their volume. The claims concern what the functions make possible: fewer moving parts, and work that stays inside the document. Whether that is faster on a given workload is for each reader to measure, but the last article intends to help you get started. Happy VARIANTing!
+
+## Sources
+
+- Databricks, [Introducing the Open Variant Data Type in Delta Lake and Apache Spark](https://www.databricks.com/blog/introducing-open-variant-data-type-delta-lake-and-apache-spark)
+- Databricks, [Introducing Variant: A New Open Standard for Semi-Structured Data in Apache Parquet, Delta Lake, and Apache Iceberg](https://www.databricks.com/blog/introducing-variant-new-open-standard-semi-structured-data-apache-parquettm-delta-lake)
+- Apache Parquet, [Variant type and Variant Shredding](https://parquet.apache.org/docs/file-format/types/variantshredding/)
+- Apache Parquet blog, [Variant Type in Apache Parquet for Semi-Structured Data](https://parquet.apache.org/blog/2026/02/27/variant-type-in-apache-parquet-for-semi-structured-data/)
+- Apache Iceberg blog, [Semi-Structured Data in Apache Iceberg: Meet the Variant Type](https://iceberg.apache.org/blog/variant-in-apache-iceberg/)
+- Snowflake engineering blog, [The Apache Iceberg Variant Type](https://www.snowflake.com/en/engineering-blog/apache-iceberg-v3-variant-type/)
+- Databricks documentation, [Use variant shredding to optimize performance](https://docs.databricks.com/aws/en/tables/features/variant-shredding)
+
+---
+
+# An Idiot's Guide to UDFs and UDTFs in Spark
+
+URL: https://systemsnull.net/posts/data-engineering-ai/idiots-guide-udfs-udtfs
+Republished at: https://openlakehouse.io/blog/apache-spark/idiots-guide-udfs-udtfs
+Original publisher: systems/null
+Date: 2026-12-01
+Category: Apache Spark
+
+import img0 from "./udfs-udtfs-basics01-what-is-a-udf.webp";
+import img1 from "./udfs-udtfs-basics12-builtin-vs-udf.webp";
+import img2 from "./udfs-udtfs-basics07-four-shapes.webp";
+import img3 from "./udfs-udtfs-basics02-partitions.webp";
+import img4 from "./udfs-udtfs-basics08-where-it-runs.webp";
+import img5 from "./udfs-udtfs-scala.gif";
+import img6 from "./udfs-udtfs-step6-scala.webp";
+import img7 from "./udfs-udtfs-sql.gif";
+import img8 from "./udfs-udtfs-step7-sql.webp";
+import img9 from "./udfs-udtfs-scalar.gif";
+import img10 from "./udfs-udtfs-step1-scalar.webp";
+import img11 from "./udfs-udtfs-aggregate.gif";
+import img12 from "./udfs-udtfs-step2-aggregate.webp";
+import img13 from "./udfs-udtfs-udtf.gif";
+import img14 from "./udfs-udtfs-step3-udtf.webp";
+import img15 from "./udfs-udtfs-table-arg.gif";
+import img16 from "./udfs-udtfs-step4-table-arg.webp";
+import img17 from "./udfs-udtfs-analyze.gif";
+import img18 from "./udfs-udtfs-step5-analyze.webp";
+import img19 from "./udfs-udtfs-basics09-query-plan.webp";
+import img20 from "./udfs-udtfs-basics11-arrow-batches.webp";
+
+*Originally published on [systems/null](https://systemsnull.net/posts/data-engineering-ai/idiots-guide-udfs-udtfs).*
+
+## Warming into it
+
+I've written about Python UDFs a few times now, and every one of those posts has been about speed/performance. In this post I want to take a step back and answer which kind of function you should be writing in the first place. Spark has a lot of them (a `@udf`, a `@pandas_udf`, an `@arrow_udf`, a UDAF, an `Aggregator`, a `@udtf`, an `@arrow_udtf`, SQL functions, SQL table functions, and a Hive `GenericUDTF` that is somehow still the only table function the JVM has), and the names are, to be honest, not super helpful in telling you what any of them is for.
+
+Two variables will determine what you ultimately end up using: the first is the shape of the job and the second is where your code runs. A SQL function gets folded into the query, so the optimizer can see inside it the same way it sees a built-in. A Scala or Java UDF runs in the executor's own JVM, which is cheap, but the optimizer can't see inside it. A Python UDF runs in a separate Python worker, so Spark has to ship rows out to it in batches and read the results back. So pick the shape first, then the cheapest language that can express it; a good amount of the UDF issues I ran into while writing this came from getting one of those two wrong. Alternatively, stick with your favourite language and use this as a reference for what your options are. Most shapes exist in most of Spark's languages, and the table further down shows the few gaps.
+
+So this guide, again written for idiots by an idiot, sorts them by the one thing that actually decides which one you need. Every snippet below is code run on Spark 4.3.0; the whole thing lives in [spark-demos](https://github.com/lisancao/spark-demos/tree/main/demos/20_udfs_and_udtfs) if you'd rather just feed that straight to an agent.
+
+***TLDR; Every user-defined function in Spark is defined by its shape (one row to one value, many rows to one value, one row to many rows, or a whole table to a table), and the language you write it in decides where it runs.*** 
+## What is a UDF, and why does Spark keep telling me not to write one?
+
+Spark already comes with a lot of functions. On 4.3.0, `SHOW SYSTEM FUNCTIONS` lists 591 of them (`lower`, `regexp_replace`, `sum`, `explode`, `date_add` and so on), and most DataFrame code and SQL queries are just those functions plugged into each other. A **user-defined function (UDF)** is a function you write yourself for the cases none of them cover: you give Spark your function, a name, and the type it returns, and from then on you can call it in a query the same way you'd call `lower`.
+
+```python
+@udf("string")
+def first_dish(items):
+    # "2x Khao Soi; 1x Birria Tacos" -> "Khao Soi"
+    return items.split(";")[0].split("x", 1)[1].strip()
+
+df.select("order_id", "items", first_dish("items").alias("first_dish"))
+
+spark.udf.register("first_dish", first_dish)   # SQL can call it now too
+spark.sql("SELECT order_id, first_dish(items) AS first_dish FROM orders")
+```
+
+```text
++--------+----------------------------+------------+
+|order_id|items                       |first_dish  |
++--------+----------------------------+------------+
+|1001    |2x Khao Soi; 1x Birria Tacos|Khao Soi    |
+|1002    |1x Pad See Ew               |Pad See Ew  |
+|1003    |3x Birria Tacos; 2x Horchata|Birria Tacos|
++--------+----------------------------+------------+
+```
+
+The `@udf("string")` decorator turns an ordinary Python function into something Spark can put in a query. The `"string"` part is the return type, which Spark needs up front because it plans the whole query before it reads any data, and `spark.udf.register` gives the function a name in the session so SQL can call it as well.
+
+<img src={img0} alt="udfs-udtfs-basics01-what-is-a-udf" />
+
+That planning step is where the catch is. Before anything runs, Spark's optimizer (called **Catalyst**) rewrites your query into a cheaper version of itself: filtering rows earlier, dropping columns nobody uses, merging steps together. It can do that with built-ins because it knows exactly what each one does. It has no idea what your function does, so to Catalyst a UDF is a sealed box with inputs going in and a value coming out, and it plans around it rather than through it. Python UDFs add a second cost on top: Spark runs on the **JVM** (the Java virtual machine), so Python code can't run inside Spark itself, and every row your Python function sees has to be sent to a separate Python process and back. Those two costs (a box the optimizer can't see into, and a trip to another process) are the reason for all the "use a built-in instead" advice, and how big they are depends on which kind of UDF you write and in which language.
+
+<img src={img1} alt="udfs-udtfs-basics12-builtin-vs-udf" />
+
+---
+
+## What kinds of UDF are there? (UDFs, UDAFs, UDTFs, and other acronyms that sound like airport codes)
+
+Most of the confusion around UDFs comes from treating "UDF" as one thing with several speeds, when really it's four different contracts about how many rows go in and how many come out per call. Once you know which contract your logic needs, the list of candidates shrinks to two or three.
+
+```mermaid
+flowchart LR
+  classDef in fill:#3a5f96,fill-opacity:0.72,stroke:#3a5f96,color:#ffffff
+  classDef fn fill:#c0661a,fill-opacity:0.72,stroke:#c0661a,color:#ffffff
+  classDef out fill:#6b4a9b,fill-opacity:0.72,stroke:#6b4a9b,color:#ffffff
+  s1["one row"]:::in --> f1["scalar UDF"]:::fn --> o1["one value"]:::out
+  s2["a group of rows"]:::in --> f2["aggregate UDF"]:::fn --> o2["one value"]:::out
+  s3["one row"]:::in --> f3["table function (UDTF)"]:::fn --> o3["zero or more rows"]:::out
+  s4["a whole table,<br/>partitioned and sorted"]:::in --> f4["UDTF with a TABLE argument"]:::fn --> o4["a table"]:::out
+```
+
+- **Scalar UDF** (usually just called a UDF): Spark calls it with one row's values and it returns one value, so the result has exactly as many rows as the input. `first_dish` above is one. Typical jobs are cleaning, parsing or scoring a single value.
+- **Aggregate UDF (UDAF)**: Spark calls it with a whole group of rows (everything a `groupBy("customer")` puts together) and it returns one value for the group, the way `sum` and `avg` do. You write one for a statistic Spark doesn't have; the example below is a geometric mean of each customer's order totals.
+- **Table function (UDTF)**: Spark calls it with one row and it returns zero or more rows, so it's the only kind that can make a table longer. The example turns each order into one row per dish on it.
+- **UDTF with a TABLE argument**: Spark hands it a whole table, split up by a key and sorted, and it returns a table. You get one running instance of your function per key, so it can remember things from one row to the next; the example is a loyalty punch card that tracks stamps per customer.
+
+<img src={img2} alt="udfs-udtfs-basics07-four-shapes" />
+
+---
+
+## Which kind should I choose, and when?
+
+Two decisions, in this order: the shape, then where the code runs.
+
+The shape comes straight from your logic. Count how many rows go into one call and how many come out, and the list above tells you which kind of UDF that is; there's usually only one that fits.
+
+Where it runs is the part that decides the cost. A Spark job is split into tasks that run on **executors**, which are JVM processes on the machines in your cluster, while the **driver** (the process your script runs in) plans the query and hands out the tasks. Every built-in function, SQL function, Scala UDF and Java UDF runs inside the executor's JVM, on Spark's own rows, with no copying. A Python UDF can't, because the executor can't run Python, so Spark starts a separate **Python worker** process next to each executor, ships it batches of rows in **Arrow** (a column-oriented format both sides can read without converting row by row, and the default for this since 4.2), waits, and reads the results back.
+
+<img src={img3} alt="udfs-udtfs-basics02-partitions" />
+
+```mermaid
+flowchart LR
+  classDef jvm fill:#c0661a,fill-opacity:0.72,stroke:#c0661a,color:#ffffff
+  classDef py fill:#3a5f96,fill-opacity:0.72,stroke:#3a5f96,color:#ffffff
+  classDef opt fill:#6b4a9b,fill-opacity:0.72,stroke:#6b4a9b,color:#ffffff
+  subgraph d["driver"]
+    cat["Catalyst optimizer"]:::opt
+  end
+  subgraph e["executor JVM"]
+    b["built-ins and SQL functions<br/>(inlined, optimizable)"]:::jvm
+    j["Scala and Java UDFs<br/>(in-process, opaque)"]:::jvm
+  end
+  subgraph w["Python worker process"]
+    p["@udf · @pandas_udf · @arrow_udf · @udtf"]:::py
+  end
+  cat -->|"sees through"| b
+  cat -.->|"black box"| j
+  e <-->|"Arrow batches over a socket"| w
+```
+
+There's a second, quieter split inside the JVM. A SQL function is inlined into the plan like a macro, so Catalyst optimizes it exactly as if you'd typed the expression yourself; a Scala or Java UDF runs in-process, but Catalyst can't look inside it, so it can't push a filter through it or fold it into anything. A Python UDF is opaque *and* out of process, which is why it's the last thing you reach for rather than the first.
+
+<img src={img4} alt="udfs-udtfs-basics08-where-it-runs" />
+
+Put together, that gives an order to try things in:
+
+```mermaid
+flowchart TD
+  classDef q fill:#3a5f96,fill-opacity:0.72,stroke:#3a5f96,color:#ffffff
+  classDef a fill:#c0661a,fill-opacity:0.72,stroke:#c0661a,color:#ffffff
+  A["logic Spark doesn't have"]:::q --> B{"Can built-in functions<br/>express it?"}:::q
+  B -->|yes| C["Use the built-ins.<br/>Want a reusable name? A SQL function"]:::a
+  B -->|no| D{"Does it need Python<br/>(a library, a model, a parser)?"}:::q
+  D -->|"no, and the job is Scala or Java"| E["A Scala or Java UDF"]:::a
+  D -->|yes| G["@arrow_udf or @arrow_udtf<br/>(the default)"]:::a
+  G -.->|"the logic is already pandas code"| P["@pandas_udf"]:::a
+  G -.->|"it needs LATERAL or analyze()"| H["@udtf"]:::a
+```
+
+Built-ins first, then a SQL function, then a JVM UDF, then Python, and in Python, Arrow first. The shape doesn't change that order, but it does change what's on offer, because not every language has every shape.
+
+Within Python, the default is `@arrow_udf` for scalar and aggregate functions and `@arrow_udtf` for table functions. Your function gets a whole batch (up to 10,000 rows by default) as a pyarrow array or record batch, works on it with `pyarrow.compute`, and returns Arrow, so nothing is converted to pandas or to Python objects on the way in or out. The other decorators are for specific reasons. `@pandas_udf` is for logic that's already pandas code, and it changes some types on the way in: an integer column with a null in the batch arrives as `float64`, where Arrow keeps it `int32`. A plain `@udtf` is for a table function you call per row with `LATERAL` or one that needs `analyze()`, neither of which an Arrow UDTF supports on 4.3.0. A plain `@udf` is for logic that really is one value at a time when you'd rather not write the loop yourself. Since 4.2, `@udf` and `@udtf` are fed by Arrow too, but your code still sees one row per call.
+
+---
+
+## How do they differ between PySpark, SQL, Scala and Java?
+
+| Shape | What it's for | PySpark | SQL | Scala | Java |
+|---|---|---|---|---|---|
+| **Scalar**: one row in, one value out | cleaning, parsing, scoring a single value | `@arrow_udf` (the default), `@pandas_udf`, `@udf` | `CREATE FUNCTION ... RETURN expr` | `functions.udf` | `UDF1`...`UDF22` + `spark.udf().register` |
+| **Aggregate**: many rows in, one value out | a statistic Spark doesn't have | `@arrow_udf` (the default), grouped `@pandas_udf` | none (only scalar and table functions) | `Aggregator` + `functions.udaf` | `Aggregator` + `functions.udaf` |
+| **Table**: one row in, many rows out | exploding, splitting, generating | `@arrow_udtf` (the default, called with `TABLE(...)`), `@udtf` (for `LATERAL`) | `CREATE FUNCTION ... RETURNS TABLE` | no API; a UDF returning an array, exploded | a Hive `GenericUDTF` (needs Hive support) |
+| **Table in, table out**: a partitioned, sorted table in | stateful logic per key | `@arrow_udtf` or `@udtf` with a `TABLE` argument and `PARTITION BY` | none | none (`groupByKey` + `flatMapGroups` on a Dataset) | none (same) |
+
+The gaps in that table are not a typo. Python UDTFs arrived in [Spark 3.5](https://spark.apache.org/docs/latest/api/python/tutorial/sql/python_udtf.html), picked up `analyze()` and keyword arguments in 4.0, and `@arrow_udtf` and `@arrow_udf` in 4.1; SQL functions are documented from the [4.0.1 docs](https://spark.apache.org/docs/4.0.1/sql-ref-syntax-ddl-create-sql-function.html) onward.
+
+The JVM languages get the cheapest scalar and aggregate functions, and the thinnest table functions. Scalar UDFs in Scala and Java run in the executor's own process on Spark's own rows, which removes the Python worker entirely, but they're still opaque to Catalyst, so a SQL function is still better when the logic fits in built-ins.
+
+```scala
+// Scalar: functions.udf wraps a plain Scala function. It runs in the executor JVM.
+val slug = udf((s: String) => s.trim.replaceAll("[^A-Za-z]+", "-").toLowerCase)
+spark.udf.register("slug_scala", slug)
+
+// Aggregate: an Aggregator with a (sum of logs, count) buffer, wrapped by functions.udaf.
+case class LogBuf(logSum: Double, n: Long)
+object GeoMean extends Aggregator[Double, LogBuf, Double] {
+  def zero = LogBuf(0, 0)
+  def reduce(b: LogBuf, x: Double) = LogBuf(b.logSum + math.log(x), b.n + 1)
+  def merge(a: LogBuf, b: LogBuf) = LogBuf(a.logSum + b.logSum, a.n + b.n)
+  def finish(b: LogBuf) = math.exp(b.logSum / b.n)
+  def bufferEncoder: Encoder[LogBuf] = Encoders.product[LogBuf]
+  def outputEncoder: Encoder[Double] = Encoders.scalaDouble
+}
+val geomean = udaf(GeoMean)
+
+// Table: Scala has no UDTF API. A UDF that returns an array of structs, exploded, does the job.
+val Item = """\s*(\d+)x\s+(.+?)\s*""".r
+val lineItems = udf((items: String) => items.split(";").toSeq.collect {
+  case Item(qty, dish) => (qty.toInt, dish.split("\\s+").mkString(" "))
+})
+orders.select(col("order_id"), explode(lineItems(col("items"))).as("li"))
+```
+
+<img src={img5} alt="udfs-udtfs-scala" />
+
+<img src={img6} alt="udfs-udtfs-step6-scala" />
+
+The `Aggregator` is the important one, because `merge` is exactly what Python aggregates are missing (more on that under making a UDF faster): Spark runs `reduce` on each partition, shuffles one small `LogBuf` per customer, and `merge`s them, the same two-phase shape as the built-in. The table function is a workaround rather than an API; the plan reads `Generate explode(UDF(items))`, so it's the built-in `explode` doing the generating and your UDF only building an array, which means every line item for a row is materialized at once before it's exploded.
+
+Java has the same scalar and aggregate APIs (`UDF1` through `UDF22`, and the same `Aggregator` class), so the Java file mostly reads like the Scala one with more ceremony. For a registered table function on the JVM, the only option is a Hive `GenericUDTF`, an old Hive interface with `ObjectInspector`s that Spark still supports for compatibility:
+
+```java
+/** One row in, many rows out, on the JVM: Spark has no Java UDTF API of its own, so it's a Hive GenericUDTF. */
+public class LineItemsUDTF extends GenericUDTF {
+  @Override
+  public StructObjectInspector initialize(ObjectInspector[] args) throws UDFArgumentException {
+    return ObjectInspectorFactory.getStandardStructObjectInspector(
+        Arrays.asList("qty", "dish"),
+        Arrays.asList(PrimitiveObjectInspectorFactory.javaIntObjectInspector,
+                      PrimitiveObjectInspectorFactory.javaStringObjectInspector));
+  }
+
+  @Override
+  public void process(Object[] args) throws HiveException {
+    for (String part : args[0].toString().split(";")) {
+      Matcher m = ITEM.matcher(part);
+      if (m.matches()) forward(new Object[] {Integer.parseInt(m.group(1)), m.group(2).replaceAll("\\s+", " ")});
+    }
+  }
+}
+```
+
+```sql
+CREATE TEMPORARY FUNCTION line_items_java AS 'kitchen.LineItemsUDTF';
+SELECT o.order_id, li.qty, li.dish
+FROM orders o LATERAL VIEW line_items_java(o.items) li AS qty, dish;
+```
+
+It works, and its plan line is `Generate HiveGenericUDTF#kitchen.LineItemsUDTF(items)`, but only on a session with Hive support. Without it, `CREATE TEMPORARY FUNCTION` fails with `[NO_HANDLER_FOR_UDAF] No handler for UDAF 'kitchen.LineItemsUDTF'`, which is a pretty confusing way of saying "this is a Hive class and you don't have Hive", and names the wrong kind of function to boot.
+
+And the languages mix, which is the part people tend to forget. A Java UDF in a jar can be registered by name from PySpark and called like any built-in, and because it runs in the JVM, the plan has no Python operator at all:
+
+```python
+spark = session(**{"spark.jars": "jars/kitchen-udfs.jar"})
+spark.udf.registerJavaFunction("slug_java", "kitchen.Slug", "string")
+df.select(F.expr("slug_java(...)"))   # plan: Project, Scan
+```
+
+That's a decent option when a team writes PySpark but one hot function needs to be fast and the logic won't fit in SQL. It runs the other way too: anything registered with `spark.udf.register` or `spark.udtf.register` is callable from SQL in the same session, which is how the SQL queries in Steps 3 to 5 below reach the Python classes.
+
+<img src={img7} alt="udfs-udtfs-sql" />
+
+<img src={img8} alt="udfs-udtfs-step7-sql" />
+
+---
+
+## How do I write one?
+
+### The running example: a ghost kitchen's orders
+
+Every example uses the same small table of orders from a ghost kitchen, chosen because it has one of each problem: a free-text `items` column that holds several dishes per order, a `notes` column of `key=value` pairs, and customers who come back (or don't) over a couple of months.
+
+```python
+ORDERS = [
+    # order_id, customer, ordered_on, items, notes, total
+    (1001, "ana",   dt.date(2026, 11, 2),  "2x Khao Soi; 1x Birria Tacos", "spice=hot;allergy=peanut", 46.50),
+    (1002, "ana",   dt.date(2026, 11, 9),  "1x Pad See Ew",                "spice=mild",               15.00),
+    (1003, "bo",    dt.date(2026, 11, 3),  "3x Birria Tacos; 2x Horchata", "allergy=dairy",            54.00),
+    (1004, "ana",   dt.date(2026, 11, 20), "4x Khao Soi",                  "spice=hot",                66.00),
+    (1005, "bo",    dt.date(2026, 12, 28), "2x Pad See Ew; 1x Horchata",   None,                       35.50),
+    (1006, "chidi", dt.date(2026, 11, 5),  "1x  Birria   Tacos ",          "spice=medium",             14.00),
+    (1007, "ana",   dt.date(2026, 11, 27), "5x Horchata",                  None,                       25.00),
+]
+```
+
+Setup is one script that makes the venv (`pyspark==4.3.0` from PyPI, pinned to Python 3.12) and compiles the Java and Scala into one jar against a Spark 4.3.0 tarball; `bin/run.sh <file>` then runs any example with the right tool for its language.
+
+```bash
+cd demos/20_udfs_and_udtfs
+bin/setup.sh
+bin/run.sh 01_scalar_udfs.py
+```
+
+### Step 1: One row in, one value out
+
+The scalar UDF is the one everyone knows. Here's the same dish-name cleanup (`"  Birria   Tacos "` becomes `birria-tacos`) written five ways, from no UDF at all to an Arrow UDF.
+
+```python
+# 1. Built-in functions: no UDF at all.
+builtin = F.lower(F.regexp_replace(F.trim("first_item"), r"[^A-Za-z]+", "-"))
+
+# 2. A SQL UDF: a named expression, inlined into the plan like a macro.
+spark.sql("""
+  CREATE OR REPLACE TEMPORARY FUNCTION slug_sql(s STRING) RETURNS STRING
+  RETURN lower(regexp_replace(trim(s), '[^A-Za-z]+', '-'))
+""")
+
+# 3. A Python UDF: called once per row, in a Python worker.
+@udf("string")
+def slug_py(s):
+    return "-".join(w for w in "".join(c if c.isalpha() else " " for c in s).lower().split())
+
+# 4. A pandas UDF: called once per batch, gets a pandas Series.
+@pandas_udf("string")
+def slug_pandas(s: pd.Series) -> pd.Series:
+    return s.str.strip().str.replace(r"[^A-Za-z]+", "-", regex=True).str.lower()
+
+# 5. An Arrow UDF (Spark 4.1+): called once per batch, gets a pyarrow Array.
+@arrow_udf("string")
+def slug_arrow(s: pa.Array) -> pa.Array:
+    return pc.utf8_lower(pc.replace_substring_regex(pc.utf8_trim_whitespace(s), r"[^A-Za-z]+", "-"))
+```
+
+<img src={img9} alt="udfs-udtfs-scalar" />
+
+<img src={img10} alt="udfs-udtfs-step1-scalar" />
+
+All five return the same slugs. The three Python versions differ in what your function receives per call: a single string for `@udf` (Arrow carries the batch, but your code still runs once per row), a `pandas.Series` for `@pandas_udf`, and a `pyarrow.Array` for `@arrow_udf`, which is the distinction [the UDF benchmark](https://systemsnull.net/posts/data-engineering-ai/pyspark-udf-showdown) spent most of its time on.
+
+Of the three, `@arrow_udf` is the one to start with. The part that trips people up is that it's written with [`pyarrow.compute`](https://arrow.apache.org/docs/python/api/compute.html) (the `pc.` functions above) instead of pandas methods: `pc.utf8_lower` instead of `.str.lower()`, `pc.replace_substring_regex` instead of `.str.replace`. Most string, maths and date operations have a `pc` function; when one doesn't, `s.to_pylist()` gives you plain Python values and `pa.array(...)` turns your results back into an array. There's also an iterator form, which gets all of a task's batches in one call, so setup (loading a model, opening a client) runs once per task instead of once per batch:
+
+```python
+@arrow_udf("string")
+def slug_iter(batches: Iterator[pa.Array]) -> Iterator[pa.Array]:
+    pattern = r"[^A-Za-z]+"  # a model or a client would be loaded here, once
+    for s in batches:
+        yield pc.utf8_lower(pc.replace_substring_regex(pc.utf8_trim_whitespace(s), pattern, "-"))
+```
+
+### Step 2: Many rows in, one value out
+
+Aggregate UDFs (UDAFs, if you enjoy acronyms) take a whole group and return one value. Spark doesn't have a geometric mean, so it makes a decent example, though it's also a good reminder to check for a built-in expression first, because `exp(avg(ln(x)))` is the same number:
+
+```python
+# Built-in: exp(avg(ln(x))) is the same number, no Python involved.
+builtin = F.exp(F.avg(F.ln("total")))
+
+# A grouped-aggregate pandas UDF: the whole group's column arrives as one Series.
+@pandas_udf("double")
+def geomean_pandas(totals: pd.Series) -> float:
+    return math.exp(totals.map(math.log).mean())
+
+# The Arrow version (Spark 4.1+): the group arrives as one pyarrow Array.
+@arrow_udf("double")
+def geomean_arrow(totals: pa.Array) -> float:
+    return math.exp(pc.mean(pc.ln(totals)).as_py())
+```
+
+<img src={img11} alt="udfs-udtfs-aggregate" />
+
+<img src={img12} alt="udfs-udtfs-step2-aggregate" />
+
+All three give `ana 32.75, bo 43.78, chidi 14.0`. They don't cost the same to run, though, because the Python versions can't combine partial results before Spark moves rows between machines; that's the third fix in the next section.
+
+### Step 3: One row in, many rows out (the UDTF)
+
+This is the one people miss. A user-defined *table* function returns a table instead of a value, so a single order can turn into one row per line item. In PySpark it's a class, and `eval()` runs once per input row and `yield`s as many rows as it likes, including none:
+
+```python
+@udtf(returnType="qty int, dish string")
+class LineItems:
+    def eval(self, items: str):
+        for part in items.split(";"):
+            m = re.match(r"\s*(\d+)x\s+(.+?)\s*$", part)
+            if m:  # a malformed item yields nothing, rather than a row of nulls
+                yield int(m.group(1)), " ".join(m.group(2).split())
+
+spark.udtf.register("line_items", LineItems)
+spark.sql("""
+  SELECT o.order_id, li.qty, li.dish
+  FROM orders o, LATERAL line_items(o.items) li
+""")
+```
+
+<img src={img13} alt="udfs-udtfs-udtf" />
+
+<img src={img14} alt="udfs-udtfs-step3-udtf" />
+
+You call a UDTF in the `FROM` clause, and `LATERAL` is what lets it read a column from each row of `orders` and joins its output back to that row:
+
+```text
++--------+---+------------+
+|order_id|qty|        dish|
++--------+---+------------+
+|    1001|  2|    Khao Soi|
+|    1001|  1|Birria Tacos|
+|    1002|  1|  Pad See Ew|
+|    1003|  3|Birria Tacos|
+|    1003|  2|    Horchata|
+...
+```
+
+The plan runs it in `ArrowEvalPythonUDTF`, the table-function twin of `ArrowEvalPython`: since 4.2 a plain `@udtf` is fed by Arrow too, but `eval` still gets one row at a time. An Arrow UDTF (`@arrow_udtf`, Spark 4.1+) gets the whole batch as a pyarrow `RecordBatch` and yields Arrow tables, and it's the one to start with. It has one catch for this example: it can't be the right-hand side of a `LATERAL` join (`[LATERAL_JOIN_WITH_ARROW_UDTF_UNSUPPORTED] LATERAL JOIN with Arrow-optimized user-defined table functions (UDTFs) is not supported.`), so instead of being called once per order, it takes the orders as a `TABLE` argument and carries `order_id` through itself:
+
+```python
+ITEM = r"^\s*(?P<qty>\d+)x\s+(?P<dish>.+?)\s*$"
+
+@arrow_udtf(returnType="order_id int, qty int, dish string")
+class LineItemsArrow:
+    def eval(self, batch: pa.RecordBatch):
+        parts = pc.split_pattern(batch.column("items"), ";")          # a list of parts per order
+        ids = pc.take(batch.column("order_id"), pc.list_parent_indices(parts))
+        m = pc.extract_regex(pc.list_flatten(parts), ITEM)            # null where a part doesn't match
+        ok = pc.is_valid(m)
+        yield pa.table({
+            "order_id": pc.filter(ids, ok),
+            "qty": pc.cast(pc.filter(m.field("qty"), ok), pa.int32()),
+            "dish": pc.replace_substring_regex(pc.filter(m.field("dish"), ok), r"\s+", " "),
+        })
+
+spark.udtf.register("line_items_arrow", LineItemsArrow)
+spark.sql("SELECT * FROM line_items_arrow(TABLE(SELECT order_id, items FROM orders))")
+```
+
+It returns the same rows as `line_items` (the script checks), with the parsing done on the whole batch at once: `split_pattern` turns each order into a list of parts, `list_parent_indices` remembers which order each part came from, and `extract_regex` pulls out the quantity and the dish, giving a null for any part that doesn't match, which `is_valid` filters out. If you need the per-row `LATERAL` form, that's the good reason to use a plain `@udtf`.
+
+In fairness to SQL, though, this particular parse doesn't need Python, and a SQL table function gets identical rows out of `split`, `explode` and two regexes:
+
+```sql
+CREATE OR REPLACE TEMPORARY FUNCTION line_items_sql(items STRING)
+RETURNS TABLE (qty INT, dish STRING)
+RETURN SELECT CAST(regexp_extract(part, '(\\d+)x', 1) AS INT),
+              regexp_replace(trim(regexp_extract(part, '\\d+x(.*)', 1)), ' +', ' ')
+       FROM (SELECT explode(split(items, ';')) AS part);
+```
+
+The script checks the two against each other (`SQL table function agrees: True`), and the SQL version's plan is `Project`, `Generate`, `Project`, `Scan`: the function body inlined, with the explode running in the JVM. The rule from choosing a UDF holds for tables too; a Python UDTF earns its place when the logic needs Python (a library, a parser, a model, a loop with state), and the next step is the case where it really does.
+
+### Step 4: A table in, a table out (TABLE arguments and PARTITION BY)
+
+A UDTF can also take a whole table as an argument, and this is the feature that has no equivalent anywhere else in Spark's function zoo. You pass `TABLE(...)`, add `PARTITION BY` and `ORDER BY`, and Spark guarantees that [all rows with the same partition key are consumed by exactly one instance of your class](https://spark.apache.org/docs/latest/api/python/tutorial/sql/python_udtf.html), in the order you asked for, with `terminate()` called once after that partition's last row. In other words you get a little stateful program per key, written as ordinary Python.
+
+```mermaid
+flowchart LR
+  classDef in fill:#3a5f96,fill-opacity:0.72,stroke:#3a5f96,color:#ffffff
+  classDef ex fill:#9a7b00,fill-opacity:0.72,stroke:#9a7b00,color:#ffffff
+  classDef fn fill:#c0661a,fill-opacity:0.72,stroke:#c0661a,color:#ffffff
+  t["TABLE(SELECT customer,<br/>ordered_on, items FROM orders)"]:::in --> x["Exchange<br/>(PARTITION BY customer)"]:::ex
+  x --> s["Sort<br/>(ORDER BY ordered_on)"]:::ex
+  s --> a["PunchCard() for ana<br/>eval × 4, then terminate()"]:::fn
+  s --> b["PunchCard() for bo<br/>eval × 2, then terminate()"]:::fn
+  s --> c["PunchCard() for chidi<br/>eval × 1, then terminate()"]:::fn
+```
+
+The example is a loyalty punch card. Every dish earns a stamp, ten stamps earn a free dish (with the remainder carried over), and stamps expire after 30 days without an order. That last rule is what makes it a UDTF problem; without it this is `floor(sum(...) / 10)` over a window, but once a gap can wipe the balance, each order's outcome depends on the whole history before it, which window functions are pretty bad at expressing.
+
+```python
+@udtf(returnType="customer string, on_date date, event string, stamps int")
+class PunchCard:
+    def __init__(self):
+        # One instance per partition: this state lives for one customer's orders.
+        self.customer, self.stamps, self.last = None, 0, None
+
+    def eval(self, row):
+        self.customer = row["customer"]
+        if self.last and (row["ordered_on"] - self.last).days > 30:
+            yield self.customer, row["ordered_on"], "expired", self.stamps
+            self.stamps = 0
+        self.stamps += sum(int(n) for n in re.findall(r"(\d+)x", row["items"]))
+        self.last = row["ordered_on"]
+        while self.stamps >= 10:
+            self.stamps -= 10
+            yield self.customer, row["ordered_on"], "free dish", 10
+
+    def terminate(self):
+        # Runs once after the partition's last row.
+        yield self.customer, self.last, "balance", self.stamps
+
+spark.udtf.register("punch_card", PunchCard)
+spark.sql("""
+  SELECT * FROM punch_card(
+    TABLE(SELECT customer, ordered_on, items FROM orders)
+    PARTITION BY customer
+    ORDER BY ordered_on)
+""")
+```
+
+<img src={img15} alt="udfs-udtfs-table-arg" />
+
+<img src={img16} alt="udfs-udtfs-step4-table-arg" />
+
+```text
++--------+----------+---------+------+
+|customer|   on_date|    event|stamps|
++--------+----------+---------+------+
+|     ana|2026-11-27|free dish|    10|
+|     ana|2026-11-27|  balance|     3|
+|      bo|2026-12-28|  expired|     5|
+|      bo|2026-12-28|  balance|     3|
+|   chidi|2026-11-05|  balance|     1|
++--------+----------+---------+------+
+```
+
+Ana's four orders add up to 13 stamps, so she gets a free dish on November 27 and keeps 3; Bo's five stamps from November 3 expire when he comes back on December 28, so his balance is only that order's 3. The plan is the diagram above, `Exchange` then `Sort` then `ArrowEvalPythonUDTF`, which is worth knowing because `PARTITION BY` is a shuffle; you pay for it like any `groupBy`, and one enormous key still lands on one Python instance. `WITH SINGLE PARTITION` in place of `PARTITION BY` sends the whole table through one instance, which is occasionally what you want and usually a mistake.
+
+The Arrow version is the same class with a different `eval`. It still gets one instance per customer, but each call hands it a batch of that customer's rows as a `RecordBatch`, already in `ordered_on` order, and it yields an Arrow table. Because each order's outcome depends on the one before it, the body still loops over the rows, so the gain here is fewer calls and no row-by-row conversion rather than vectorized maths:
+
+```python
+@arrow_udtf(returnType="customer string, on_date date, event string, stamps int")
+class PunchCardArrow:
+    def __init__(self):
+        self.customer, self.stamps, self.last = None, 0, None
+
+    def eval(self, batch: pa.RecordBatch):
+        out = []
+        for row in batch.to_pylist():  # the rule depends on the previous order, so it loops
+            self.customer = row["customer"]
+            if self.last and (row["ordered_on"] - self.last).days > 30:
+                out.append((self.customer, row["ordered_on"], "expired", self.stamps))
+                self.stamps = 0
+            self.stamps += sum(int(n) for n in re.findall(r"(\d+)x", row["items"]))
+            self.last = row["ordered_on"]
+            while self.stamps >= 10:
+                self.stamps -= 10
+                out.append((self.customer, row["ordered_on"], "free dish", 10))
+        if out:
+            yield events(out)
+
+    def terminate(self):
+        yield events([(self.customer, self.last, "balance", self.stamps)])
+
+def events(rows):
+    customer, on_date, event, stamps = zip(*rows)
+    return pa.table({"customer": customer, "on_date": on_date, "event": event,
+                     "stamps": pa.array(stamps, pa.int32())})
+```
+
+Called the same way (`punch_card_arrow(TABLE(...) PARTITION BY customer ORDER BY ordered_on)`), it returns the same five rows with the same plan.
+
+On the JVM the nearest thing is `groupByKey(...).flatMapGroups(...)` on a typed Dataset, which can do the same job but can't be called from SQL.
+
+### Step 5: A table whose columns depend on the call (analyze)
+
+Last UDTF trick, and the one I find the most fun. If you leave out `returnType`, you can give the class a static `analyze()` method that Spark calls while it's *planning* the query, with the arguments you passed (and their values, when they're constants), and it returns the output schema. So the columns can depend on how the function is called:
+
+```python
+@udtf
+class NoteFields:
+    @staticmethod
+    def analyze(notes: AnalyzeArgument, keys: AnalyzeArgument) -> AnalyzeResult:
+        schema = StructType()
+        for key in keys.value.split(","):
+            schema = schema.add(key, StringType())
+        return AnalyzeResult(schema=schema)
+
+    def eval(self, notes: str, keys: str):
+        pairs = dict(p.split("=", 1) for p in (notes or "").split(";") if "=" in p)
+        yield tuple(pairs.get(k) for k in keys.split(","))
+```
+
+<img src={img17} alt="udfs-udtfs-analyze" />
+
+<img src={img18} alt="udfs-udtfs-step5-analyze" />
+
+`note_fields(o.notes, 'spice,allergy')` returns `spice` and `allergy` columns, and `note_fields(o.notes, 'allergy')` returns only `allergy`, so you can `WHERE n.allergy IS NOT NULL` on it like any other column (orders 1001 and 1003, peanut and dairy). `AnalyzeResult` can also set `partitionBy`, `orderBy` and `select` for a `TABLE` argument, so a function like `PunchCard` can require its own partitioning instead of trusting every caller to write `PARTITION BY customer`. This is the other good reason for a plain `@udtf`: give an Arrow UDTF an `analyze` method and it fails with `[INVALID_ARROW_UDTF_WITH_ANALYZE] ... Arrow UDTFs do not support the 'analyze' method`, so an Arrow UDTF always needs a fixed `returnType`.
+
+---
+
+## Once it's written, how do I make it faster?
+
+Every fix here starts from the plan. The **plan** is Spark's description of how it will run the query, `df.explain()` prints it, and each line is an operator, one step of the work. Every example in the demo prints its operators, and the names give away where each function runs: `ArrowEvalPython` (a Python scalar UDF), `ArrowAggregatePython` (a Python aggregate), `ArrowEvalPythonUDTF` (a Python table function), and `Generate` (a JVM table function, built-in or yours).
+
+<img src={img19} alt="udfs-udtfs-basics09-query-plan" />
+
+### Check whether it needs to be a UDF at all
+
+Step 1's script prints two things for each version: the optimized plan's top `Project` (what Catalyst sees) and the executed plan's operators.
+
+```text
+--- built-in
+Project [order_id, lower(regexp_replace(trim(regexp_extract(items, ^\d+x([^;]*), 1), None), [^A-Za-z]+, -, 1)) AS slug]
+Project
+  Scan
+
+--- SQL UDF
+Project [order_id, lower(regexp_replace(trim(regexp_extract(items, ^\d+x([^;]*), 1), None), [^A-Za-z]+, -, 1)) AS slug]
+Project
+  Scan
+
+--- @udf
+Project [order_id, pythonUDF0 AS slug]
+Project
+  ArrowEvalPython
+    Project
+      Scan
+```
+
+(`@pandas_udf` and `@arrow_udf` print exactly what `@udf` does.)
+
+The SQL function's plan is character for character the built-in's, which is the whole case for SQL functions: you get a named, reusable function and the optimizer still sees every piece of it, so if your logic fits in Spark's built-ins, a SQL function costs you nothing at all. The Python versions all collapse into `pythonUDF0`, an opaque column that an `ArrowEvalPython` operator fills by shipping rows to the Python worker. In [the UDF benchmark](https://systemsnull.net/posts/data-engineering-ai/pyspark-udf-showdown), at 50 million rows of arithmetic, the built-ins took 0.107 s, the SQL UDF 0.095 s, and the fastest Python UDF 0.725 s.
+
+### In Python, hand your function a batch
+
+`@udf` calls your Python function once per value. `@pandas_udf` and `@arrow_udf` call it once per batch (up to 10,000 rows by default, set by `spark.sql.execution.arrow.maxRecordsPerBatch`), with the whole batch as one pandas Series or Arrow array, so the cost of entering Python is paid once per batch instead of once per row. In the same benchmark, arithmetic on 50 million rows took 5.2 s with a pickled `@udf` and 2.2 s with an Arrow-fed `@udf`, against 0.79 s with `@pandas_udf` and 0.73 s with `@arrow_udf`. Between those last two the gap is mostly strings, where `@arrow_udf` was about 1.6x faster, because Arrow keeps strings in one buffer while pandas has traditionally made a Python object per string. Table functions split the same way: `@udtf` calls `eval` once per row, `@arrow_udtf` once per batch.
+
+<img src={img20} alt="udfs-udtfs-basics11-arrow-batches" />
+
+### Let aggregates combine partial results
+
+A **shuffle** is Spark moving rows between executors so that all the rows with the same key end up together, and it's usually the most expensive step in a job because it goes over the network. Step 2's plans show how much each aggregate shuffles:
+
+```text
+--- built-in                     --- @pandas_udf / @arrow_udf
+Sort                             Sort
+  Exchange                         Exchange
+    HashAggregate                    ArrowAggregatePython
+      Exchange                         Sort
+        HashAggregate                    Exchange
+          Project                          Project
+            Scan                             Scan
+```
+
+The built-in aggregates twice, once on each executor before the shuffle (a partial sum and count per customer) and once after it, so only one small row per customer per partition crosses the network. A Python aggregate has no way to merge partial results, so every single row is shuffled, sorted by key, and handed to your function as one complete group, which means a skewed key puts its entire group in one Python call's memory. That's fine for small groups and a real memory risk for large ones. On the JVM, an `Aggregator` (further down) defines `reduce` and `merge` and gets the partial aggregation back.
+
+So for an aggregate, the fix is a built-in expression when one exists (`exp(avg(ln(x)))` here), or a Scala or Java `Aggregator` when it doesn't.
+
+### Watch out for one enormous key
+
+A Python aggregate gets a whole group in one call, and a UDTF with `PARTITION BY` gets one instance per key. Both are fine until one key has far more rows than the rest (a **skewed** key), because that key's rows all land in one call or one instance, on one executor, in one Python worker's memory. If a few keys dominate your data, check that before reaching for either.
+
+### Move the hot function to the JVM without leaving PySpark
+
+A Java or Scala UDF in a jar can be registered from PySpark with `spark.udf.registerJavaFunction` and called like any other function, and its plan has no Python operator at all (the `slug_java` example in the language section). For a PySpark job where one function is the slow part and the logic won't fit in SQL, that gets it out of the Python worker without rewriting the job.
+
+---
+
+## Don't be an idiot like me
+
+A few of these cost me real time, so here they are with the exact errors.
+
+- **Python versions have to match.** My first run picked up Python 3.14 for the driver and 3.12 for the workers, and every UDF died with `[PYTHON_VERSION_MISMATCH] Python in worker has different version: 3.12 than that in driver: 3.14, PySpark cannot run with different minor versions.` The demo pins 3.12 and sets `spark.pyspark.python` to the venv's interpreter.
+- **Aggregators in `spark-shell` didn't work for me.** The Scala `Aggregator` defined in a script loaded with `spark-shell -i` first failed with `NotSerializableException` (a `Column` held in a REPL `val` got captured), and after fixing that, with `NoClassDefFoundError: Could not initialize class $line14.$read$` on the executors. Compiled into a jar, the identical code runs, so the demo compiles it (with the Scala compiler that ships inside Spark's own `jars/` folder, which is a fun thing to know exists).
+- **Hive UDTFs need Hive**, and say so in terms of UDAFs, as above.
+- **Python aggregates and `PARTITION BY` both shuffle every row**, which isn't an error but is the thing most likely to turn into one at scale.
+
+---
+
+## In a Nutshell
+
+- **What a UDF is:** your own function, registered so a query can call it like a built-in. The optimizer can't see inside it, and a Python one also has to run in a separate process.
+- **The kinds:** one row to one value is a scalar UDF, a group to one value is an aggregate, one row to many is a table function, and a partitioned table to a table is a UDTF with a `TABLE` argument.
+- **Choosing:** pick the shape from how many rows go in and come out, then the cheapest place that can run it: built-ins, then a SQL function (inlined, fully optimized), then a Scala or Java UDF (in the JVM, opaque), then Python (in a separate worker, opaque), where `@arrow_udf` and `@arrow_udtf` are the default.
+- **The languages:** SQL has scalar and table functions; Scala and Java have scalar UDFs and `Aggregator`s but no table function API of their own (explode an array in Scala, or use a Hive `GenericUDTF` on a Hive-enabled session); PySpark has every shape, including the only `TABLE` argument form. A function registered in one language can be called from another in the same session.
+- **Writing one:** in Python the decorator decides what your function receives (an Arrow array for `@arrow_udf`, the one to start with; a pandas Series for `@pandas_udf`; one value for `@udf`). UDTFs are classes whose `eval` yields rows, called in `FROM`: `@arrow_udtf` gets a `RecordBatch` and yields Arrow tables, and a plain `@udtf` is the one to use when you need `LATERAL` or `analyze()`; with `TABLE(...) PARTITION BY ... ORDER BY` you get one instance per key and `terminate()` at the end, and `analyze()` lets a UDTF choose its columns at planning time.
+- **Making it faster:** read the plan; replace the UDF with built-ins or a SQL function if you can; in Python, use the Arrow decorators; for aggregates, prefer a built-in expression or a JVM `Aggregator` that merges partial results; watch for skewed keys; and move one hot function to Java or Scala with `registerJavaFunction`.
+
+Nearly all of it comes back to the shape and the place: once you know how many rows your logic takes and returns, and which process it has to run in, the right function is usually the only one left.
+
+## Further reading
+
+- [Python user-defined table functions](https://spark.apache.org/docs/latest/api/python/tutorial/sql/python_udtf.html), the PySpark guide to UDTFs, `TABLE` arguments and `analyze()`.
+- [CREATE FUNCTION (SQL)](https://spark.apache.org/docs/latest/sql-ref-syntax-ddl-create-sql-function.html), the reference for SQL scalar and table functions.
+- [Scalar user-defined functions](https://spark.apache.org/docs/latest/sql-ref-functions-udf-scalar.html) and [user-defined aggregate functions](https://spark.apache.org/docs/latest/sql-ref-functions-udf-aggregate.html), the Scala and Java APIs.
+- [Stop Blaming Serialization for Slow Python UDFs](https://systemsnull.net/posts/data-engineering-ai/pyspark-udf-showdown), my benchmark of the Python scalar UDFs.
+- [From Pickle to Arrow: A Decade of Moving Data Between Spark's JVM and Python](https://systemsnull.net/posts/data-engineering-ai/arrow-and-spark), on everywhere Spark hands data to Python.
+- [spark-demos/demos/20_udfs_and_udtfs](https://github.com/lisancao/spark-demos/tree/main/demos/20_udfs_and_udtfs), every example here, runnable.
 
 ---
 
@@ -11272,7 +12236,7 @@ Spark Matrix is an open-source comparison of Apache Spark features across manage
 
 - **Documented.** The vendor's documentation says the feature is supported on this runtime, with a quotation.
 - **Ahead of Apache.** The vendor documents the feature on a runtime whose Apache Spark base does not have it yet (a backport or vendor build).
-- **In the Apache base.** The runtime's Apache Spark version contains the feature, verified in Spark's source at that release. The vendor's documentation says nothing either way.
+- **Included in OSS.** The runtime's Apache Spark version contains the feature, verified in Spark's source at that release. The vendor's documentation says nothing either way.
 - **Partial.** The vendor documents limits, such as only some APIs, languages or sources.
 - **Preview.** Documented as preview, beta or experimental on this runtime.
 - **Off by default.** Available, but the vendor turns it off by default (for example ANSI mode).
@@ -11281,7 +12245,7 @@ Spark Matrix is an open-source comparison of Apache Spark features across manage
 - **Not documented.** A platform capability (table format, engine) that the vendor's documentation does not mention for this runtime.
 - **Unknown.** The vendor does not state which Spark version the runtime is based on, and documents nothing about the feature.
 
-## Platforms covered (data build 2026-11-23)
+## Platforms covered (data build 2026-12-03)
 
 - **AWS:** Amazon EMR on EC2; Amazon EMR on EKS; Amazon EMR Serverless; AWS Glue (Spark jobs); Amazon Athena for Apache Spark
 - **Microsoft:** Microsoft Fabric (Spark runtime); Azure Synapse Analytics Apache Spark pools; Azure HDInsight (Spark clusters); Azure HDInsight on AKS (Spark)
@@ -11293,7 +12257,7 @@ Spark Matrix is an open-source comparison of Apache Spark features across manage
 - **IBM:** IBM watsonx.data Spark engine (Premium Edition 2.4.x); IBM watsonx.data Gluten-accelerated Spark engine (Premium Edition 2.4.x); IBM Analytics Engine (serverless)
 - **Alibaba Cloud:** Alibaba Cloud EMR Serverless Spark
 
-## The matrix (data build 2026-11-23)
+## The matrix (data build 2026-12-03)
 
 Each service is shown at its newest generally available runtime. "Spark features available" counts the 175 Apache Spark features that the runtime has at any level from Documented to Off by default. The interactive matrix is at https://openlakehouse.io/spark-matrix; the full explorer is at https://openlakehouse.io/spark-matrix/explorer/.
 
@@ -11304,11 +12268,11 @@ Each service is shown at its newest generally available runtime. "Spark features
 | Databricks serverless compute for notebooks and jobs | Databricks | Serverless compute, weekly releases since August 17, 2026 (include updates from Databricks Runtime 19) | 4.3.0 | 4.3.0 | 173 | 2 |
 | Managed Service for Apache Spark clusters (formerly Dataproc on Compute Engine) | Google Cloud | Image 4.0.0 (debian13 / ubuntu24 / ml-ubuntu24 / rocky9) | 4.2.0 | 4.2.0 | 146 | 29 |
 | Managed Service for Apache Spark serverless (formerly Google Cloud Serverless for Apache Spark / Dataproc Serverless) | Google Cloud | Spark runtime 4.0.0 | 4.2.0 | 4.2.0 | 146 | 29 |
-| Amazon EMR on EC2 | AWS | EMR Spark 8.2.0 (AWS runtime for Apache Spark) | 4.1.3-amzn-0 | 4.1.3 | 111 | 64 |
+| Amazon EMR on EC2 | AWS | EMR Spark 8.2.0 (AWS runtime for Apache Spark) | 4.1.3-amzn-0 | 4.1.3 | 112 | 63 |
 | Amazon EMR on EKS | AWS | EMR Spark 8.2.0 on EKS | 4.1.3-amzn-0 | 4.1.3 | 111 | 64 |
 | Amazon EMR Serverless | AWS | EMR Spark 8.2.0 (Serverless) | 4.1.3-amzn-0 | 4.1.3 | 111 | 64 |
 | Alibaba Cloud EMR Serverless Spark | Alibaba Cloud | esr-5.3.0 (Spark 4.1.1, Scala 2.13) | 4.1.1 | 4.1.1 | 111 | 64 |
-| AWS Glue (Spark jobs) | AWS | AWS Glue 6.0 | 4.1.1 | 4.1.1 | 111 | 64 |
+| AWS Glue (Spark jobs) | AWS | AWS Glue 6.0 | 4.1.1 | 4.1.1 | 112 | 63 |
 | Microsoft Fabric (Spark runtime) | Microsoft | Fabric Runtime 2.0 | 4.1.1 | 4.1.1 | 111 | 64 |
 | IBM Analytics Engine (serverless) | IBM | Spark 4.0 | 4.0 | 4.0 | 74 | 101 |
 | IBM watsonx.data Gluten-accelerated Spark engine (Premium Edition 2.4.x) | IBM | Apache Spark 4.0 | Apache Spark 4.0 | 4.0 | 73 | 102 |
@@ -11379,7 +12343,8 @@ Version source: https://docs.databricks.com/aws/en/release-notes/serverless/
 
 Version source: https://docs.cloud.google.com/managed-spark/docs/concepts/versioning/image-release-4.0
 
-- Documented: Apache Iceberg bundled or supported; Delta Lake bundled or supported; Apache Hudi bundled or supported
+- Documented: Apache Iceberg bundled or supported; Delta Lake bundled or supported; Apache Hudi bundled or supported; Adaptive query execution
+- Partial: Structured Streaming
 - Preview: Native / vectorized engine
 - Not in this Spark: REST API for sessions and operations; Reusable local Connect server; Stateful real-time mode; Auto CDC in SQL; Auto CDC with SCD Type 2 history; ASOF JOIN; JSON_TABLE; ANSI UNNEST; COMMENT ON COLUMN; @ time travel syntax; BIN BY relation operator; counter_diff window function; jaro_winkler_similarity; collect_union; VARIANT transformation functions; Nanosecond timestamps; Nanosecond TIME precision; DataFrame.zip; Python UDF transpilation (experimental); Pipelined Python UDF data transfer; Local variables in UDF tracebacks; Language-agnostic UDF worker protocol (experimental); DSv2 connector developer guide; Read files inside archives; Arrow-native Dataset caching; Shuffle-free single-task execution for small queries; Pipelined shuffle and concurrent stages; AQE converts sort-merge to shuffled hash joins; Content Security Policy on by default in the UI
 
@@ -11387,16 +12352,16 @@ Version source: https://docs.cloud.google.com/managed-spark/docs/concepts/versio
 
 Version source: https://docs.cloud.google.com/managed-spark/docs/concepts/versions/spark-runtime-4.0
 
-- Documented: Apache Iceberg bundled or supported; Native / vectorized engine; GPU acceleration; Spark Connect server; Python UDFs over Connect
+- Documented: Apache Iceberg bundled or supported; Native / vectorized engine; GPU acceleration; Spark Connect server; PySpark Connect client; Pure-Python client package (pyspark-client); Artifact upload; checkpoint() and localCheckpoint() over Connect; IDENTIFIER clause; Parameterized queries; Python UDFs over Connect
 - Not in this Spark: REST API for sessions and operations; Reusable local Connect server; Stateful real-time mode; Auto CDC in SQL; Auto CDC with SCD Type 2 history; ASOF JOIN; JSON_TABLE; ANSI UNNEST; COMMENT ON COLUMN; @ time travel syntax; BIN BY relation operator; counter_diff window function; jaro_winkler_similarity; collect_union; VARIANT transformation functions; Nanosecond timestamps; Nanosecond TIME precision; DataFrame.zip; Python UDF transpilation (experimental); Pipelined Python UDF data transfer; Local variables in UDF tracebacks; Language-agnostic UDF worker protocol (experimental); DSv2 connector developer guide; Read files inside archives; Arrow-native Dataset caching; Shuffle-free single-task execution for small queries; Pipelined shuffle and concurrent stages; AQE converts sort-merge to shuffled hash joins; Content Security Policy on by default in the UI
 
 #### Amazon EMR on EC2 (EMR Spark 8.2.0 (AWS runtime for Apache Spark), Apache Spark 4.1.3)
 
 Version source: https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-spark820-release.html
 
-- Documented: Apache Iceberg bundled or supported; Apache Hudi bundled or supported; Native / vectorized engine; GPU acceleration; transformWithState (Scala/Java); Spark Declarative Pipelines (SDP); ANSI SQL mode on by default; SQL scripting; SQL pipe syntax; VARIANT type; Java 21 support
-- Partial: Spark Connect server; Python UDFs over Connect
-- Not in this Spark: Operation status RPC; Full Catalog API over Connect; Connect tab in the History Server; REST API for sessions and operations; Reusable local Connect server; Stateful real-time mode; Real-time mode in PySpark; Named streaming sources; Rate limits for Python streaming sources; Automatic state store snapshot repair; State store row checksums; Auto CDC flows (SCD Type 1); Auto CDC in SQL; Auto CDC with SCD Type 2 history; Cursors in SQL scripts; QUALIFY clause; ASOF JOIN; JSON_TABLE; ANSI UNNEST; Change data feed reads (CHANGES clause); SQL PATH name resolution; NEAREST BY top-K join; INSERT INTO ... REPLACE ON / USING; INSERT WITH SCHEMA EVOLUTION; TABLESAMPLE SYSTEM; COMMENT ON COLUMN; @ time travel syntax; BIN BY relation operator; Tuple sketches; Vector similarity functions; time_bucket; counter_diff window function; jaro_winkler_similarity; collect_union; VARIANT transformation functions; Nanosecond timestamps; Geospatial types on by default; Nanosecond TIME precision; Metric views; Change data feed reads from the DataFrame API; DataFrame.zipWithIndex; Arrow PyCapsule interface; DataFrame.zip; Iterator aggregate UDFs, callable from SQL; Arrow-optimized Python UDFs on by default; Python UDF time in the SQL UI; Python UDF transpilation (experimental); Pipelined Python UDF data transfer; Local variables in UDF tracebacks; Language-agnostic UDF worker protocol (experimental); DSv2 connector developer guide; DSv2 transactions; Read files inside archives; Arrow-native Dataset caching; Shuffle-free single-task execution for small queries; Segment-tree window frames; Pipelined shuffle and concurrent stages; AQE converts sort-merge to shuffled hash joins; Java 25 support; Modernized web UI with dark mode; History Server with several log directories; Kubernetes Deployment-based executors; Kubernetes executor resizing; Content Security Policy on by default in the UI
+- Documented: Apache Iceberg bundled or supported; Apache Hudi bundled or supported; Native / vectorized engine; GPU acceleration; transformWithState (Scala/Java); Spark Declarative Pipelines (SDP); ANSI SQL mode on by default; SQL scripting; SQL pipe syntax; VARIANT type; Variant shredding in Parquet; Adaptive query execution; Java 21 support
+- Partial: Spark Connect server; TIMESTAMP_NTZ; Nanosecond timestamps; Python UDFs over Connect
+- Not in this Spark: Operation status RPC; Full Catalog API over Connect; Connect tab in the History Server; REST API for sessions and operations; Reusable local Connect server; Stateful real-time mode; Real-time mode in PySpark; Named streaming sources; Rate limits for Python streaming sources; Automatic state store snapshot repair; State store row checksums; Auto CDC flows (SCD Type 1); Auto CDC in SQL; Auto CDC with SCD Type 2 history; Cursors in SQL scripts; QUALIFY clause; ASOF JOIN; JSON_TABLE; ANSI UNNEST; Change data feed reads (CHANGES clause); SQL PATH name resolution; NEAREST BY top-K join; INSERT INTO ... REPLACE ON / USING; INSERT WITH SCHEMA EVOLUTION; TABLESAMPLE SYSTEM; COMMENT ON COLUMN; @ time travel syntax; BIN BY relation operator; Tuple sketches; Vector similarity functions; time_bucket; counter_diff window function; jaro_winkler_similarity; collect_union; VARIANT transformation functions; Geospatial types on by default; Nanosecond TIME precision; Metric views; Change data feed reads from the DataFrame API; DataFrame.zipWithIndex; Arrow PyCapsule interface; DataFrame.zip; Iterator aggregate UDFs, callable from SQL; Arrow-optimized Python UDFs on by default; Python UDF time in the SQL UI; Python UDF transpilation (experimental); Pipelined Python UDF data transfer; Local variables in UDF tracebacks; Language-agnostic UDF worker protocol (experimental); DSv2 connector developer guide; DSv2 transactions; Read files inside archives; Arrow-native Dataset caching; Shuffle-free single-task execution for small queries; Segment-tree window frames; Pipelined shuffle and concurrent stages; AQE converts sort-merge to shuffled hash joins; Java 25 support; Modernized web UI with dark mode; History Server with several log directories; Kubernetes Deployment-based executors; Kubernetes executor resizing; Content Security Policy on by default in the UI
 
 #### Amazon EMR on EKS (EMR Spark 8.2.0 on EKS, Apache Spark 4.1.3)
 
@@ -11418,7 +12383,8 @@ Version source: https://docs.aws.amazon.com/emr/latest/EMR-Serverless-UserGuide/
 
 Version source: https://www.alibabacloud.com/help/en/emr/emr-serverless-spark/product-overview/engine-version-introduction
 
-- Documented: Delta Lake bundled or supported; Native / vectorized engine
+- Documented: Delta Lake bundled or supported; Native / vectorized engine; MERGE INTO
+- Partial: Adaptive query execution
 - Unsupported: Apache Iceberg bundled or supported; Apache Hudi bundled or supported
 - Not in this Spark: Operation status RPC; Full Catalog API over Connect; Connect tab in the History Server; REST API for sessions and operations; Reusable local Connect server; Stateful real-time mode; Real-time mode in PySpark; Named streaming sources; Rate limits for Python streaming sources; Automatic state store snapshot repair; State store row checksums; Auto CDC flows (SCD Type 1); Auto CDC in SQL; Auto CDC with SCD Type 2 history; Cursors in SQL scripts; QUALIFY clause; ASOF JOIN; JSON_TABLE; ANSI UNNEST; Change data feed reads (CHANGES clause); SQL PATH name resolution; NEAREST BY top-K join; INSERT INTO ... REPLACE ON / USING; INSERT WITH SCHEMA EVOLUTION; TABLESAMPLE SYSTEM; COMMENT ON COLUMN; @ time travel syntax; BIN BY relation operator; Tuple sketches; Vector similarity functions; time_bucket; counter_diff window function; jaro_winkler_similarity; collect_union; VARIANT transformation functions; Nanosecond timestamps; Geospatial types on by default; Nanosecond TIME precision; Metric views; Change data feed reads from the DataFrame API; DataFrame.zipWithIndex; Arrow PyCapsule interface; DataFrame.zip; Iterator aggregate UDFs, callable from SQL; Arrow-optimized Python UDFs on by default; Python UDF time in the SQL UI; Python UDF transpilation (experimental); Pipelined Python UDF data transfer; Local variables in UDF tracebacks; Language-agnostic UDF worker protocol (experimental); DSv2 connector developer guide; DSv2 transactions; Read files inside archives; Arrow-native Dataset caching; Shuffle-free single-task execution for small queries; Segment-tree window frames; Pipelined shuffle and concurrent stages; AQE converts sort-merge to shuffled hash joins; Java 25 support; Modernized web UI with dark mode; History Server with several log directories; Kubernetes Deployment-based executors; Kubernetes executor resizing; Content Security Policy on by default in the UI
 
@@ -11426,16 +12392,16 @@ Version source: https://www.alibabacloud.com/help/en/emr/emr-serverless-spark/pr
 
 Version source: https://docs.aws.amazon.com/glue/latest/dg/release-notes.html
 
-- Documented: Apache Iceberg bundled or supported; Delta Lake bundled or supported; Apache Hudi bundled or supported; Spark Declarative Pipelines (SDP); ANSI SQL mode on by default; VARIANT type; Arrow-optimized Python UDFs; Python UDTFs; Structured Streaming
-- Partial: Spark Connect server; Real-time mode
-- Not in this Spark: Operation status RPC; Full Catalog API over Connect; Connect tab in the History Server; REST API for sessions and operations; Reusable local Connect server; Stateful real-time mode; Real-time mode in PySpark; Named streaming sources; Rate limits for Python streaming sources; Automatic state store snapshot repair; State store row checksums; Auto CDC flows (SCD Type 1); Auto CDC in SQL; Auto CDC with SCD Type 2 history; Cursors in SQL scripts; QUALIFY clause; ASOF JOIN; JSON_TABLE; ANSI UNNEST; Change data feed reads (CHANGES clause); SQL PATH name resolution; NEAREST BY top-K join; INSERT INTO ... REPLACE ON / USING; INSERT WITH SCHEMA EVOLUTION; TABLESAMPLE SYSTEM; COMMENT ON COLUMN; @ time travel syntax; BIN BY relation operator; Tuple sketches; Vector similarity functions; time_bucket; counter_diff window function; jaro_winkler_similarity; collect_union; VARIANT transformation functions; Nanosecond timestamps; Geospatial types on by default; Nanosecond TIME precision; Metric views; Change data feed reads from the DataFrame API; DataFrame.zipWithIndex; Arrow PyCapsule interface; DataFrame.zip; Iterator aggregate UDFs, callable from SQL; Arrow-optimized Python UDFs on by default; Python UDF time in the SQL UI; Python UDF transpilation (experimental); Pipelined Python UDF data transfer; Local variables in UDF tracebacks; Language-agnostic UDF worker protocol (experimental); DSv2 connector developer guide; DSv2 transactions; Read files inside archives; Arrow-native Dataset caching; Shuffle-free single-task execution for small queries; Segment-tree window frames; Pipelined shuffle and concurrent stages; AQE converts sort-merge to shuffled hash joins; Java 25 support; Modernized web UI with dark mode; History Server with several log directories; Kubernetes Deployment-based executors; Kubernetes executor resizing; Content Security Policy on by default in the UI
+- Documented: Apache Iceberg bundled or supported; Delta Lake bundled or supported; Apache Hudi bundled or supported; RocksDB changelog checkpointing; Async progress tracking; dropDuplicatesWithinWatermark; Spark Declarative Pipelines (SDP); Pipelines Python API; Pipelines SQL (materialized views, streaming tables, flows); Append flows; Temporary views; Dry run; Full and selective refresh; ANSI SQL mode on by default; IDENTIFIER clause; Named function arguments; Lateral column alias; VARIANT type; Variant shredding in Parquet; Pandas API on Spark; Arrow-optimized Python UDFs; Python UDF memory profiler; Python UDTFs; Arrow UDTFs; Structured Streaming
+- Partial: Spark Connect server; Real-time mode; MERGE INTO; GEOMETRY and GEOGRAPHY types; Nanosecond timestamps; Sketch aggregates (HLL, Theta, KLL)
+- Not in this Spark: Operation status RPC; Full Catalog API over Connect; Connect tab in the History Server; REST API for sessions and operations; Reusable local Connect server; Stateful real-time mode; Real-time mode in PySpark; Named streaming sources; Rate limits for Python streaming sources; Automatic state store snapshot repair; State store row checksums; Auto CDC flows (SCD Type 1); Auto CDC in SQL; Auto CDC with SCD Type 2 history; Cursors in SQL scripts; QUALIFY clause; ASOF JOIN; JSON_TABLE; ANSI UNNEST; Change data feed reads (CHANGES clause); SQL PATH name resolution; NEAREST BY top-K join; INSERT INTO ... REPLACE ON / USING; INSERT WITH SCHEMA EVOLUTION; TABLESAMPLE SYSTEM; COMMENT ON COLUMN; @ time travel syntax; BIN BY relation operator; Tuple sketches; Vector similarity functions; time_bucket; counter_diff window function; jaro_winkler_similarity; collect_union; VARIANT transformation functions; Geospatial types on by default; Nanosecond TIME precision; Metric views; Change data feed reads from the DataFrame API; DataFrame.zipWithIndex; Arrow PyCapsule interface; DataFrame.zip; Iterator aggregate UDFs, callable from SQL; Arrow-optimized Python UDFs on by default; Python UDF time in the SQL UI; Python UDF transpilation (experimental); Pipelined Python UDF data transfer; Local variables in UDF tracebacks; Language-agnostic UDF worker protocol (experimental); DSv2 connector developer guide; DSv2 transactions; Read files inside archives; Arrow-native Dataset caching; Shuffle-free single-task execution for small queries; Segment-tree window frames; Pipelined shuffle and concurrent stages; AQE converts sort-merge to shuffled hash joins; Java 25 support; Modernized web UI with dark mode; History Server with several log directories; Kubernetes Deployment-based executors; Kubernetes executor resizing; Content Security Policy on by default in the UI
 
 #### Microsoft Fabric (Spark runtime) (Fabric Runtime 2.0, Apache Spark 4.1.1)
 
 Version source: https://learn.microsoft.com/en-us/fabric/data-engineering/runtime-2-0-migration-guide
 
-- Documented: Delta Lake bundled or supported; Native / vectorized engine; transformWithState (Scala/Java); SQL pipe syntax; VARIANT type; Collations; Python data source API; Pandas API on Spark; Python UDTFs; Java 21 support; Structured Streaming
-- Partial: Apache Iceberg bundled or supported
+- Documented: Delta Lake bundled or supported; Native / vectorized engine; transformWithState (Scala/Java); State data source (read state as a table); SQL pipe syntax; Session variables; MERGE INTO; VARIANT type; Collations; Python data source API; Native DataFrame plotting; Pandas API on Spark; Python UDTFs; SQL user-defined functions; Unified Python profiler; Adaptive query execution; Storage-partitioned joins; Java 21 support; Structured Streaming
+- Partial: Apache Iceberg bundled or supported; TIMESTAMP_NTZ; Built-in XML source
 - Off by default: ANSI SQL mode on by default
 - Not in this Spark: Operation status RPC; Full Catalog API over Connect; Connect tab in the History Server; REST API for sessions and operations; Reusable local Connect server; Stateful real-time mode; Real-time mode in PySpark; Named streaming sources; Rate limits for Python streaming sources; Automatic state store snapshot repair; State store row checksums; Auto CDC flows (SCD Type 1); Auto CDC in SQL; Auto CDC with SCD Type 2 history; Cursors in SQL scripts; QUALIFY clause; ASOF JOIN; JSON_TABLE; ANSI UNNEST; Change data feed reads (CHANGES clause); SQL PATH name resolution; NEAREST BY top-K join; INSERT INTO ... REPLACE ON / USING; INSERT WITH SCHEMA EVOLUTION; TABLESAMPLE SYSTEM; COMMENT ON COLUMN; @ time travel syntax; BIN BY relation operator; Tuple sketches; Vector similarity functions; time_bucket; counter_diff window function; jaro_winkler_similarity; collect_union; VARIANT transformation functions; Nanosecond timestamps; Geospatial types on by default; Nanosecond TIME precision; Metric views; Change data feed reads from the DataFrame API; DataFrame.zipWithIndex; Arrow PyCapsule interface; DataFrame.zip; Iterator aggregate UDFs, callable from SQL; Arrow-optimized Python UDFs on by default; Python UDF time in the SQL UI; Python UDF transpilation (experimental); Pipelined Python UDF data transfer; Local variables in UDF tracebacks; Language-agnostic UDF worker protocol (experimental); DSv2 connector developer guide; DSv2 transactions; Read files inside archives; Arrow-native Dataset caching; Shuffle-free single-task execution for small queries; Segment-tree window frames; Pipelined shuffle and concurrent stages; AQE converts sort-merge to shuffled hash joins; Java 25 support; Modernized web UI with dark mode; History Server with several log directories; Kubernetes Deployment-based executors; Kubernetes executor resizing; Content Security Policy on by default in the UI
 
@@ -11449,7 +12415,7 @@ Version source: https://github.com/ibm-cloud-docs/AnalyticsEngine/blob/master/re
 
 Version source: https://www.ibm.com/docs/en/SSK0MP_2.4.x/lh-over/topics/glutn_overview.html
 
-- Documented: Delta Lake bundled or supported; Native / vectorized engine
+- Documented: Delta Lake bundled or supported; Native / vectorized engine; MERGE INTO
 - Unsupported: ANSI SQL mode on by default
 - Not in this Spark: Operation status RPC; JDBC driver for Spark Connect; Compressed plans; Chunked Arrow results; transformWithState over Connect; Full Catalog API over Connect; Connect tab in the History Server; REST API for sessions and operations; Reusable local Connect server; Real-time mode; Stateful real-time mode; Real-time mode in PySpark; Named streaming sources; Rate limits for Python streaming sources; Automatic state store snapshot repair; State store row checksums; Spark Declarative Pipelines (SDP); spark-pipelines CLI; Pipelines Python API; Pipelines SQL (materialized views, streaming tables, flows); Append flows; Sinks; Temporary views; Dry run; Project scaffolding (spark-pipelines init); Full and selective refresh; Pipeline progress events; Auto CDC flows (SCD Type 1); Auto CDC in SQL; Auto CDC with SCD Type 2 history; Cursors in SQL scripts; Recursive CTEs; QUALIFY clause; ASOF JOIN; JSON_TABLE; ANSI UNNEST; Table constraints (PRIMARY KEY, FOREIGN KEY, CHECK, UNIQUE); Change data feed reads (CHANGES clause); SQL scripting on by default; Colon path syntax for VARIANT; Default collation for schemas; SQL PATH name resolution; NEAREST BY top-K join; INSERT INTO ... REPLACE ON / USING; INSERT WITH SCHEMA EVOLUTION; TABLESAMPLE SYSTEM; COMMENT ON COLUMN; @ time travel syntax; BIN BY relation operator; approx_top_k; Theta and KLL sketches; Tuple sketches; Vector similarity functions; time_bucket; counter_diff window function; jaro_winkler_similarity; collect_union; VARIANT transformation functions; TIME type; GEOMETRY and GEOGRAPHY types; Nanosecond timestamps; Geospatial types on by default; Nanosecond TIME precision; Metric views; Filter pushdown for Python data sources; Change data feed reads from the DataFrame API; DataFrame.zipWithIndex; Arrow PyCapsule interface; DataFrame.zip; Arrow UDFs (pyarrow-native); Arrow UDTFs; Arrow aggregate UDFs; Iterator-based applyInArrow / applyInPandas; @udf picks the vectorized path from type hints; Python worker logging; Unix domain sockets for Python workers; Traceback dumps for slow Python UDFs; Iterator aggregate UDFs, callable from SQL; Arrow-optimized Python UDFs on by default; Python UDF time in the SQL UI; Python UDF transpilation (experimental); Pipelined Python UDF data transfer; Local variables in UDF tracebacks; Language-agnostic UDF worker protocol (experimental); DSv2 connector developer guide; Join pushdown to DSv2 sources; DSv2 transactions; Read files inside archives; Arrow-native Dataset caching; Shuffle-free single-task execution for small queries; Checksum-based shuffle retry; Segment-tree window frames; Pipelined shuffle and concurrent stages; AQE converts sort-merge to shuffled hash joins; Java 25 support; Python 3.14 support; Modernized web UI with dark mode; History Server with several log directories; Kubernetes Deployment-based executors; Kubernetes executor resizing; Content Security Policy on by default in the UI
 
@@ -11464,7 +12430,7 @@ Version source: https://www.ibm.com/docs/en/SSK0MP_2.4.x/lh-over/topics/spk_over
 
 Version source: https://docs.cloudera.com/runtime/7.3.3/public-release-notes/topics/rt-runtime-component-versions_733.html
 
-- Documented: Apache Iceberg bundled or supported
+- Documented: Apache Iceberg bundled or supported; MERGE INTO; Adaptive query execution
 - Partial: Structured Streaming
 - Unsupported: Apache Hudi bundled or supported; Spark Connect server
 - Not in this Spark: Pure-Python client package (pyspark-client); Session release and cloning; Rich error details; Spark ML over Connect; MERGE INTO from the DataFrame API over Connect; checkpoint() and localCheckpoint() over Connect; Operation status RPC; Execute external commands; JDBC driver for Spark Connect; Compressed plans; Chunked Arrow results; transformWithState over Connect; Full Catalog API over Connect; Connect tab in the History Server; REST API for sessions and operations; Reusable local Connect server; Real-time mode; Stateful real-time mode; transformWithState (Scala/Java); transformWithState in Python; State data source (read state as a table); Python streaming data sources; Real-time mode in PySpark; Named streaming sources; Rate limits for Python streaming sources; Automatic state store snapshot repair; State store row checksums; Spark Declarative Pipelines (SDP); spark-pipelines CLI; Pipelines Python API; Pipelines SQL (materialized views, streaming tables, flows); Append flows; Sinks; Temporary views; Dry run; Project scaffolding (spark-pipelines init); Full and selective refresh; Pipeline progress events; Auto CDC flows (SCD Type 1); Auto CDC in SQL; Auto CDC with SCD Type 2 history; ANSI SQL mode on by default; SQL scripting; Cursors in SQL scripts; SQL pipe syntax; Session variables; EXECUTE IMMEDIATE; Stored procedures (CALL); MERGE WITH SCHEMA EVOLUTION; Recursive CTEs; QUALIFY clause; ASOF JOIN; JSON_TABLE; ANSI UNNEST; Table constraints (PRIMARY KEY, FOREIGN KEY, CHECK, UNIQUE); CLUSTER BY on tables; DESCRIBE ... AS JSON; Change data feed reads (CHANGES clause); SQL scripting on by default; Colon path syntax for VARIANT; Default collation for schemas; SQL PATH name resolution; NEAREST BY top-K join; INSERT INTO ... REPLACE ON / USING; INSERT WITH SCHEMA EVOLUTION; TABLESAMPLE SYSTEM; COMMENT ON COLUMN; @ time travel syntax; BIN BY relation operator; approx_top_k; Theta and KLL sketches; Tuple sketches; Vector similarity functions; time_bucket; counter_diff window function; jaro_winkler_similarity; collect_union; VARIANT type; Variant shredding in Parquet; VARIANT transformation functions; Collations; TIME type; GEOMETRY and GEOGRAPHY types; Nanosecond timestamps; Geospatial types on by default; Nanosecond TIME precision; Metric views; Python data source API; DataFrame.toArrow; Native DataFrame plotting; DataFrame.mergeInto; DataFrame.lateralJoin; Filter pushdown for Python data sources; Change data feed reads from the DataFrame API; DataFrame.zipWithIndex; Arrow PyCapsule interface; DataFrame.zip; SQL user-defined functions; Polymorphic Python UDTFs (analyze); TABLE arguments with PARTITION BY; applyInArrow / mapInArrow; Unified Python profiler; Arrow UDFs (pyarrow-native); Arrow UDTFs; Arrow aggregate UDFs; Iterator-based applyInArrow / applyInPandas; @udf picks the vectorized path from type hints; Python worker logging; Unix domain sockets for Python workers; Traceback dumps for slow Python UDFs; Iterator aggregate UDFs, callable from SQL; Arrow-optimized Python UDFs on by default; Python UDF time in the SQL UI; Python UDF transpilation (experimental); Pipelined Python UDF data transfer; Local variables in UDF tracebacks; Language-agnostic UDF worker protocol (experimental); Built-in XML source; DSv2 connector developer guide; Join pushdown to DSv2 sources; DSv2 transactions; Read files inside archives; Arrow-native Dataset caching; Shuffle-free single-task execution for small queries; Checksum-based shuffle retry; Segment-tree window frames; Pipelined shuffle and concurrent stages; AQE converts sort-merge to shuffled hash joins; Structured (JSON) logging; Java 21 support; Java 25 support; Java 17 minimum (Scala 2.13 only); Python 3.14 support; Modernized web UI with dark mode; History Server with several log directories; Kubernetes Deployment-based executors; Kubernetes executor resizing; Content Security Policy on by default in the UI
@@ -11501,10 +12467,10 @@ Version source: https://docs.cloudera.com/data-engineering/cloud/release-notes/t
 
 Version source: https://docs.snowflake.com/en/developer-guide/snowpark-connect/snowpark-connect-dataframe-support
 
-- Documented: Apache Iceberg bundled or supported
-- Partial: Spark Connect server
-- Unsupported: Spark ML over Connect; Pandas API on Spark; Structured Streaming
-- Not in this Spark: Pure-Python client package (pyspark-client); Session release and cloning; Rich error details; MERGE INTO from the DataFrame API over Connect; checkpoint() and localCheckpoint() over Connect; Operation status RPC; Execute external commands; JDBC driver for Spark Connect; Compressed plans; Chunked Arrow results; transformWithState over Connect; Full Catalog API over Connect; Connect tab in the History Server; REST API for sessions and operations; Reusable local Connect server; Real-time mode; Stateful real-time mode; transformWithState (Scala/Java); transformWithState in Python; State data source (read state as a table); Python streaming data sources; Real-time mode in PySpark; Named streaming sources; Rate limits for Python streaming sources; Automatic state store snapshot repair; State store row checksums; Spark Declarative Pipelines (SDP); spark-pipelines CLI; Pipelines Python API; Pipelines SQL (materialized views, streaming tables, flows); Append flows; Sinks; Temporary views; Dry run; Project scaffolding (spark-pipelines init); Full and selective refresh; Pipeline progress events; Auto CDC flows (SCD Type 1); Auto CDC in SQL; Auto CDC with SCD Type 2 history; ANSI SQL mode on by default; SQL scripting; Cursors in SQL scripts; SQL pipe syntax; Session variables; EXECUTE IMMEDIATE; Stored procedures (CALL); MERGE WITH SCHEMA EVOLUTION; Recursive CTEs; QUALIFY clause; ASOF JOIN; JSON_TABLE; ANSI UNNEST; Table constraints (PRIMARY KEY, FOREIGN KEY, CHECK, UNIQUE); CLUSTER BY on tables; DESCRIBE ... AS JSON; Change data feed reads (CHANGES clause); SQL scripting on by default; Colon path syntax for VARIANT; Default collation for schemas; SQL PATH name resolution; NEAREST BY top-K join; INSERT INTO ... REPLACE ON / USING; INSERT WITH SCHEMA EVOLUTION; TABLESAMPLE SYSTEM; COMMENT ON COLUMN; @ time travel syntax; BIN BY relation operator; approx_top_k; Theta and KLL sketches; Tuple sketches; Vector similarity functions; time_bucket; counter_diff window function; jaro_winkler_similarity; collect_union; VARIANT type; Variant shredding in Parquet; VARIANT transformation functions; Collations; TIME type; GEOMETRY and GEOGRAPHY types; Nanosecond timestamps; Geospatial types on by default; Nanosecond TIME precision; Metric views; Python data source API; DataFrame.toArrow; Native DataFrame plotting; DataFrame.mergeInto; DataFrame.lateralJoin; Filter pushdown for Python data sources; Change data feed reads from the DataFrame API; DataFrame.zipWithIndex; Arrow PyCapsule interface; DataFrame.zip; SQL user-defined functions; Polymorphic Python UDTFs (analyze); TABLE arguments with PARTITION BY; applyInArrow / mapInArrow; Unified Python profiler; Arrow UDFs (pyarrow-native); Arrow UDTFs; Arrow aggregate UDFs; Iterator-based applyInArrow / applyInPandas; @udf picks the vectorized path from type hints; Python worker logging; Unix domain sockets for Python workers; Traceback dumps for slow Python UDFs; Iterator aggregate UDFs, callable from SQL; Arrow-optimized Python UDFs on by default; Python UDF time in the SQL UI; Python UDF transpilation (experimental); Pipelined Python UDF data transfer; Local variables in UDF tracebacks; Language-agnostic UDF worker protocol (experimental); Built-in XML source; DSv2 connector developer guide; Join pushdown to DSv2 sources; DSv2 transactions; Read files inside archives; Arrow-native Dataset caching; Shuffle-free single-task execution for small queries; Checksum-based shuffle retry; Segment-tree window frames; Pipelined shuffle and concurrent stages; AQE converts sort-merge to shuffled hash joins; Structured (JSON) logging; Java 21 support; Java 25 support; Java 17 minimum (Scala 2.13 only); Python 3.14 support; Modernized web UI with dark mode; History Server with several log directories; Kubernetes Deployment-based executors; Kubernetes executor resizing; Content Security Policy on by default in the UI
+- Documented: Apache Iceberg bundled or supported; applyInPandas / mapInPandas; Python UDFs over Connect; Python UDTFs; Python UDTFs over Connect
+- Partial: Spark Connect server; Artifact upload; applyInArrow / mapInArrow
+- Unsupported: Spark ML over Connect; checkpoint() and localCheckpoint() over Connect; dropDuplicatesWithinWatermark; Pandas API on Spark; Structured Streaming
+- Not in this Spark: Pure-Python client package (pyspark-client); Session release and cloning; Rich error details; MERGE INTO from the DataFrame API over Connect; Operation status RPC; Execute external commands; JDBC driver for Spark Connect; Compressed plans; Chunked Arrow results; transformWithState over Connect; Full Catalog API over Connect; Connect tab in the History Server; REST API for sessions and operations; Reusable local Connect server; Real-time mode; Stateful real-time mode; transformWithState (Scala/Java); transformWithState in Python; State data source (read state as a table); Python streaming data sources; Real-time mode in PySpark; Named streaming sources; Rate limits for Python streaming sources; Automatic state store snapshot repair; State store row checksums; Spark Declarative Pipelines (SDP); spark-pipelines CLI; Pipelines Python API; Pipelines SQL (materialized views, streaming tables, flows); Append flows; Sinks; Temporary views; Dry run; Project scaffolding (spark-pipelines init); Full and selective refresh; Pipeline progress events; Auto CDC flows (SCD Type 1); Auto CDC in SQL; Auto CDC with SCD Type 2 history; ANSI SQL mode on by default; SQL scripting; Cursors in SQL scripts; SQL pipe syntax; Session variables; EXECUTE IMMEDIATE; Stored procedures (CALL); MERGE WITH SCHEMA EVOLUTION; Recursive CTEs; QUALIFY clause; ASOF JOIN; JSON_TABLE; ANSI UNNEST; Table constraints (PRIMARY KEY, FOREIGN KEY, CHECK, UNIQUE); CLUSTER BY on tables; DESCRIBE ... AS JSON; Change data feed reads (CHANGES clause); SQL scripting on by default; Colon path syntax for VARIANT; Default collation for schemas; SQL PATH name resolution; NEAREST BY top-K join; INSERT INTO ... REPLACE ON / USING; INSERT WITH SCHEMA EVOLUTION; TABLESAMPLE SYSTEM; COMMENT ON COLUMN; @ time travel syntax; BIN BY relation operator; approx_top_k; Theta and KLL sketches; Tuple sketches; Vector similarity functions; time_bucket; counter_diff window function; jaro_winkler_similarity; collect_union; VARIANT type; Variant shredding in Parquet; VARIANT transformation functions; Collations; TIME type; GEOMETRY and GEOGRAPHY types; Nanosecond timestamps; Geospatial types on by default; Nanosecond TIME precision; Metric views; Python data source API; DataFrame.toArrow; Native DataFrame plotting; DataFrame.mergeInto; DataFrame.lateralJoin; Filter pushdown for Python data sources; Change data feed reads from the DataFrame API; DataFrame.zipWithIndex; Arrow PyCapsule interface; DataFrame.zip; SQL user-defined functions; Polymorphic Python UDTFs (analyze); TABLE arguments with PARTITION BY; Unified Python profiler; Arrow UDFs (pyarrow-native); Arrow UDTFs; Arrow aggregate UDFs; Iterator-based applyInArrow / applyInPandas; @udf picks the vectorized path from type hints; Python worker logging; Unix domain sockets for Python workers; Traceback dumps for slow Python UDFs; Iterator aggregate UDFs, callable from SQL; Arrow-optimized Python UDFs on by default; Python UDF time in the SQL UI; Python UDF transpilation (experimental); Pipelined Python UDF data transfer; Local variables in UDF tracebacks; Language-agnostic UDF worker protocol (experimental); Built-in XML source; DSv2 connector developer guide; Join pushdown to DSv2 sources; DSv2 transactions; Read files inside archives; Arrow-native Dataset caching; Shuffle-free single-task execution for small queries; Checksum-based shuffle retry; Segment-tree window frames; Pipelined shuffle and concurrent stages; AQE converts sort-merge to shuffled hash joins; Structured (JSON) logging; Java 21 support; Java 25 support; Java 17 minimum (Scala 2.13 only); Python 3.14 support; Modernized web UI with dark mode; History Server with several log directories; Kubernetes Deployment-based executors; Kubernetes executor resizing; Content Security Policy on by default in the UI
 
 #### Managed Service for Apache Spark on GKE (formerly Dataproc on GKE) (Spark engine 3.5-dataproc-28, Apache Spark 3.5)
 
@@ -11558,7 +12524,7 @@ The matrix is on this page at /spark-matrix: one row per feature, one column per
 
 ### Which managed Spark platforms does Spark Matrix cover?
 
-As of the 2026-11-23 data build, Spark Matrix records 27 managed Spark services from 9 vendors: AWS, Microsoft, Databricks, Google Cloud, Oracle, Cloudera, Snowflake, IBM, Alibaba Cloud. They include Amazon EMR, AWS Glue, Databricks Runtime, Google Cloud Managed Service for Apache Spark (formerly Dataproc), Microsoft Fabric, Azure Synapse, Cloudera, OCI Data Flow, Snowpark Connect for Spark, IBM watsonx.data and Alibaba Cloud EMR Serverless Spark.
+As of the 2026-12-03 data build, Spark Matrix records 27 managed Spark services from 9 vendors: AWS, Microsoft, Databricks, Google Cloud, Oracle, Cloudera, Snowflake, IBM, Alibaba Cloud. They include Amazon EMR, AWS Glue, Databricks Runtime, Google Cloud Managed Service for Apache Spark (formerly Dataproc), Microsoft Fabric, Azure Synapse, Cloudera, OCI Data Flow, Snowpark Connect for Spark, IBM watsonx.data and Alibaba Cloud EMR Serverless Spark.
 
 ### How does Spark Matrix decide whether a platform supports a Spark feature?
 

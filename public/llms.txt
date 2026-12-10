@@ -22,6 +22,11 @@ full text of every article is mirrored in /llms-full.txt.
 - [FAQ](https://openlakehouse.io/faq): Direct, citable Q&A about the Open Lakehouse, Delta Lake, Iceberg, Unity Catalog, MLflow, and Spark.
 - [Podcast](https://openlakehouse.io/podcast): This Week in Open Lakehouse: a weekly podcast on open source data engineering news, with show notes and transcripts.
 
+## Open Lakehouse Wiki
+- [Open Lakehouse Wiki](https://wiki.openlakehouse.io/wiki/Main_Page): Vendor-neutral, cited reference articles on open lakehouse projects and concepts: table formats, catalogs, engines, streaming, orchestration and governance.
+- [Wiki index for LLMs](https://wiki.openlakehouse.io/llms.txt): Every wiki article, category and project page with its description, linked to a Markdown version.
+- [Wiki full text](https://wiki.openlakehouse.io/llms-full.txt): Every wiki page in one Markdown file.
+
 ## Pillar references
 - [Delta Lake](https://openlakehouse.io/technologies/delta-lake): What Delta Lake is, how it works, who created it, and how it compares to Iceberg.
 
@@ -32,7 +37,7 @@ full text of every article is mirrored in /llms-full.txt.
 ## Spark Matrix
 - [Spark Matrix](https://openlakehouse.io/spark-matrix): Spark Matrix compares Apache Spark features across managed Spark platforms such as Amazon EMR, AWS Glue, Databricks, Google Cloud, Microsoft Fabric and Snowflake. Every cell is traced to the Apache Spark source or a primary vendor statement. Opens the full explorer.
 - [Spark Matrix explorer](https://openlakehouse.io/spark-matrix/explorer/): Interactive explorer for the same data: every runtime of each service, the per-release Apache Spark inventory, release notes and runtime freshness.
-- [Spark Matrix comparison table](https://openlakehouse.io/spark-matrix/table): The Spark Matrix comparison table: Apache Spark features across managed Spark platforms, each at its newest generally available runtime, with every cell traced to the Apache Spark source or a primary vendor statement. Data build 2026-11-23. Cite this page.
+- [Spark Matrix comparison table](https://openlakehouse.io/spark-matrix/table): The Spark Matrix comparison table: Apache Spark features across managed Spark platforms, each at its newest generally available runtime, with every cell traced to the Apache Spark source or a primary vendor statement. Data build 2026-12-03. Cite this page.
 - [Spark Matrix method](https://openlakehouse.io/spark-matrix/method): How Spark Matrix is built: the evidence model, what is read from the Apache Spark source tree, the support levels, the features compared, and the managed Spark platforms covered.
 - [Spark Matrix FAQ](https://openlakehouse.io/spark-matrix/faq): Frequently asked questions about Spark Matrix: what it is, where to see the matrix, which managed Spark platforms it covers, how feature support is decided, and how the data is kept current.
 
@@ -127,6 +132,9 @@ full text of every article is mirrored in /llms-full.txt.
 - [Unity Catalog posts](https://openlakehouse.io/blog/category/unity-catalog)
 
 ## Blog posts
+- [Embeddings Get a Real Vector Type in the Open Lakehouse](https://openlakehouse.io/blog/iceberg/embeddings-vector-type): Apache Parquet now has a standard FINITE_VECTOR logical type, and Apache Iceberg, Delta Lake, and Apache Spark are each defining a vector type on top of it. Here's what the contract guarantees and where each project stands.
+- [VARIANT: a Shape-Shifting Data Type](https://geiralstad.substack.com/p/variant-a-shape-shifting-data-type): Spark 4.3 makes VARIANT editable in place. Part 1 of a series on how VARIANT turns ragged, evolving JSON and XML documents into clean, typed tables.
+- [An Idiot's Guide to UDFs and UDTFs in Spark](https://systemsnull.net/posts/data-engineering-ai/idiots-guide-udfs-udtfs): UDFs in Spark are extremely complicated. In this blog I break down scalar, aggregate and table functions in PySpark, SQL, Scala and Java, elucidating some of the concepts in a way that is hopefully, somewhat of a digestible entry point.
 - [Apache Spark Metric Views: One Definition for Every Dashboard, Application, and AI Agent](https://systemsnull.net/posts/data-engineering-ai/metric-views-spark-42): Spark 4.2 made it a whole lot easier to define metrics once and query them consistently across an organization, including from dashboards, agents, and applications. They are already dead easy to use; in this blog I review metric views in Spark end to end for SQL lovers.
 - [The Top 10 Data Engines in 2026, and What Each One Is Actually For](https://openlakehouse.io/blog/apache-spark/top-10-data-engines-2026): A ranked guide to the ten data engines that matter in 2026 (Apache Spark, Flink, DuckDB, Trino, DataFusion, Polars, ClickHouse, StarRocks, Ray and Velox), what each is best at, where it falls short, and how to choose.
 - [Introducing Real-time Mode's Stateful Queries on Spark](https://systemsnull.net/posts/data-engineering-ai/real-time-mode-spark-43): A walkthrough of Structured Streaming and the stateful queries Spark 4.3 adds to Real-time Mode, using a bookshop that re-ranks its recommendations on every click and measures latency in both micro-batch and Real-time execution.
@@ -177,6 +185,8 @@ full text of every article is mirrored in /llms-full.txt.
 - [Apache Iceberg PMC](https://openlakehouse.io/authors/apache-iceberg-pmc)
 - [Ben Fleis](https://openlakehouse.io/authors/ben-fleis)
 - [Benjamin Mathew](https://openlakehouse.io/authors/benjamin-mathew)
+- [Daniel Tenedorio](https://openlakehouse.io/authors/daniel-tenedorio)
+- [Geir Alstad](https://openlakehouse.io/authors/geir-alstad)
 - [Kseniia Sumarokova](https://openlakehouse.io/authors/kseniia-sumarokova)
 - [Lisa Cao](https://openlakehouse.io/authors/lisa-cao)
 - [Melvyn Peignon](https://openlakehouse.io/authors/melvyn-peignon)
