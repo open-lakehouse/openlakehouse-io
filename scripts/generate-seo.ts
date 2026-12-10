@@ -41,6 +41,8 @@ import {
 } from "../src/content/reference-architectures";
 
 const BASE_URL = SITE_URL;
+// The wiki is its own site with its own llms.txt; link to it rather than duplicate its pages.
+const WIKI_URL = "https://wiki.openlakehouse.io";
 
 // Podcast episodes, written by scripts/fetch-podcast.ts (runs first in prebuild).
 type PodcastEpisode = { slug: string; title: string; date: string; episodeNumber?: number; duration?: string; summary: string; notesHtml: string; hasTranscript: boolean };
@@ -419,6 +421,12 @@ function renderLlms(): string {
   }
   lines.push("");
 
+  lines.push("## Open Lakehouse Wiki");
+  lines.push(withDesc("Open Lakehouse Wiki", `${WIKI_URL}/wiki/Main_Page`, "Vendor-neutral, cited reference articles on open lakehouse projects and concepts: table formats, catalogs, engines, streaming, orchestration and governance."));
+  lines.push(withDesc("Wiki index for LLMs", `${WIKI_URL}/llms.txt`, "Every wiki article, category and project page with its description, linked to a Markdown version."));
+  lines.push(withDesc("Wiki full text", `${WIKI_URL}/llms-full.txt`, "Every wiki page in one Markdown file."));
+  lines.push("");
+
   lines.push("## Pillar references");
   for (const slug of TECH_PILLARS) {
     lines.push(
@@ -534,6 +542,7 @@ function renderLlmsFull(): string {
     "Full text of every published article on this site, concatenated for LLM",
   );
   out.push("retrieval and citation. Curated index: /llms.txt");
+  out.push(`The Open Lakehouse Wiki is published separately: ${WIKI_URL}/llms-full.txt`);
   out.push("");
 
   // Blog first (newest first), then learn-only articles.
