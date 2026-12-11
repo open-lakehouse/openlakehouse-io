@@ -24,7 +24,7 @@ import IndustryPage from "./pages/refarch/IndustryPage";
 import AgenticLakehouse from "./pages/guides/AgenticLakehouse";
 import AgenticDataEngineering from "./pages/guides/AgenticDataEngineering";
 import SparkMasterclass from "./pages/projects/SparkMasterclass";
-import { SparkMatrix, SparkMatrixFaq, SparkMatrixMethod, SparkMatrixTable } from "./lazyPages";
+import { Play, SparkMatrix, SparkMatrixFaq, SparkMatrixMethod, SparkMatrixTable } from "./lazyPages";
 import NotFound from "./pages/NotFound";
 
 import PodcastIndex from "./pages/podcast/PodcastIndex";
@@ -43,6 +43,7 @@ export const AppRoutes = () => (
       <Route path="/agentic-lakehouse" element={<AgenticLakehouse />} />
       <Route path="/agentic-data-engineering" element={<AgenticDataEngineering />} />
       <Route path="/spark-masterclass" element={<SparkMasterclass />} />
+      <Route path="/play" element={<Play />} />
       <Route path="/spark-matrix" element={<SparkMatrix />} />
       <Route path="/spark-matrix/table" element={<SparkMatrixTable />} />
       <Route path="/spark-matrix/method" element={<SparkMatrixMethod />} />
@@ -78,6 +79,8 @@ export const prerenderRoutes = (): string[] => {
     "/agentic-lakehouse",
     "/agentic-data-engineering",
     "/spark-masterclass",
+    // Not in the sitemap: the page is noindex, but it still needs a prerendered file.
+    "/play",
     "/spark-matrix",
     "/spark-matrix/table",
     "/spark-matrix/method",

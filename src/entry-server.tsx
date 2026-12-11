@@ -8,7 +8,7 @@ import { HelmetProvider, type HelmetServerState } from "react-helmet-async";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppRoutes, prerenderRoutes } from "./AppRoutes";
-import { SparkMatrix, SparkMatrixFaq, SparkMatrixMethod, SparkMatrixTable } from "./lazyPages";
+import { Play, SparkMatrix, SparkMatrixFaq, SparkMatrixMethod, SparkMatrixTable } from "./lazyPages";
 
 // Lazy pages render their Suspense fallback unless loaded first.
 // scripts/prerender.mjs awaits this before rendering anything.
@@ -17,6 +17,7 @@ export const ready = Promise.all([
   SparkMatrixTable.preload(),
   SparkMatrixMethod.preload(),
   SparkMatrixFaq.preload(),
+  Play.preload(),
 ]);
 
 export const routes = prerenderRoutes();
