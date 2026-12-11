@@ -2,6 +2,7 @@ import { ArrowRight, BookOpen, Bot, Cpu, Layers, ShieldCheck, Waves, Workflow, t
 import { Link, useLocation } from "react-router-dom";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { SectionHeader } from "@/components/site/SectionHeader";
 
 type Category = {
   slug: string;
@@ -267,12 +268,14 @@ export const Technologies = () => {
   const [houseRef, inView] = useInView<HTMLDivElement>();
 
   return (
-    <section id="technologies" className="container py-20 md:py-28">
-      <div className="max-w-2xl mb-12">
-        <p className="text-sm font-medium text-primary uppercase tracking-widest">The stack</p>
-        <h2 className="mt-3 text-3xl md:text-5xl font-bold tracking-tight">Open Lakehouse Technologies</h2>
-        <p className="mt-4 text-muted-foreground text-lg">The interoperable building blocks of a vendor-neutral data platform.</p>
-      </div>
+    <section id="technologies" aria-labelledby="technologies-heading" className="container py-20 md:py-24">
+      <SectionHeader
+        className="mb-12"
+        eyebrow="The stack"
+        title="Open Lakehouse Technologies"
+        titleId="technologies-heading"
+        description="The interoperable building blocks of a vendor-neutral data platform."
+      />
 
       {/* Foundation first, then each floor upward, the walls, and finally the roof. */}
       <div

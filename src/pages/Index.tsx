@@ -10,7 +10,8 @@ import { VideosCarousel } from "@/components/VideosCarousel";
 import { FAQ } from "@/components/FAQ";
 import { PodcastSection } from "@/components/PodcastSection";
 import { Seo } from "@/components/Seo";
-import { organizationJsonLd, websiteJsonLd, SITE_DESCRIPTION } from "@/lib/seo";
+import { organizationJsonLd, websiteJsonLd, SITE_DESCRIPTION, SITE_URL } from "@/lib/seo";
+import { upcomingEventsJsonLd } from "@/content/events";
 import { HomeThisWeek } from "@/components/HomeThisWeek";
 import { HomeMeetups } from "@/components/HomeMeetups";
 import { HomeMasterclasses } from "@/components/HomeMasterclasses";
@@ -23,7 +24,7 @@ const Index = () => (
       description={SITE_DESCRIPTION}
       path="/"
       suffix={false}
-      jsonLd={[organizationJsonLd, websiteJsonLd]}
+      jsonLd={[organizationJsonLd, websiteJsonLd, ...upcomingEventsJsonLd(SITE_URL)]}
     />
     <SiteHeader />
     <main className="flex-1">
