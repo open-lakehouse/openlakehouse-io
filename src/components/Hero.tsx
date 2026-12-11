@@ -29,6 +29,13 @@ const FOREGROUND_SRC = "/assets/hero-lakehouse-foreground.png";
 const FLOWER_BUSH_SRC = "/assets/hero-sprite-flower-bush.png";
 const TREE_SRC = "/assets/hero-sprite-pine-clean.png";
 
+// The horizon's distance from the top of the hero, in CSS. getSceneLayout centres a
+// scene of width W = min(width, SCENE_MAX_W) vertically, so the horizon sits at
+// H/2 + W * (HORIZON_Y - SCENE_H / 2) / SCENE_W. Computing it in CSS keeps the
+// prerendered copy aligned with the water before any script runs.
+const HORIZON_OFFSET_PER_WIDTH = (HORIZON_Y - SCENE_H / 2) / SCENE_W;
+const HERO_HORIZON_CSS = `calc(var(--hero-h) / 2 + min(100vw, ${SCENE_MAX_W}px) * ${HORIZON_OFFSET_PER_WIDTH})`;
+
 interface HeroCloud {
   id: string;
   src: string;
@@ -468,7 +475,7 @@ export const Hero = () => {
   return (
     <section
       ref={sectionRef}
-      className="relative flex h-[clamp(340px,55svh,460px)] items-center overflow-hidden bg-[hsl(var(--navy-900))] md:h-[clamp(440px,60svh,600px)]"
+      className="relative flex h-[var(--hero-h)] items-center overflow-hidden bg-[hsl(var(--navy-900))] [--hero-h:clamp(340px,55svh,460px)] md:[--hero-h:clamp(440px,60svh,600px)]"
     >
       {/* Responsive sky, water texture, and interactive ripples */}
       <canvas
@@ -612,14 +619,17 @@ export const Hero = () => {
       />
 
       <div
-        className="container relative min-w-0 self-start pointer-events-none pt-8 pb-20 md:pt-12 md:pb-24"
-        style={{ zIndex: 20 }}
+        className="container relative min-w-0 self-start pointer-events-none pt-8 pb-20 min-[500px]:pt-0 md:pb-24"
+        style={{ zIndex: 20, "--hero-horizon": HERO_HORIZON_CSS } as CSSProperties}
       >
         <div className="hero-copy-shadow relative min-w-0 max-w-2xl text-center xl:max-w-3xl animate-[fade-up_0.8s_ease-out] min-[500px]:text-left">
-          <h1 className="relative text-balance text-4xl md:text-5xl xl:text-6xl font-semibold tracking-tight text-white leading-[1.03]">
-            Come build the open lakehouse with us.
-          </h1>
-          <p className="relative mx-auto mt-8 hidden max-w-xl lg:mt-14 text-xl leading-relaxed text-white min-[500px]:mx-0 min-[500px]:block lg:text-xl">
+          {/* Sky above the horizon for the headline, water below it for the rest. */}
+          <div className="min-[500px]:flex min-[500px]:min-h-[var(--hero-horizon)] min-[500px]:flex-col min-[500px]:justify-end min-[500px]:pb-5">
+            <h1 className="relative text-balance text-4xl md:text-5xl xl:text-6xl font-semibold tracking-tight text-white leading-[1.03]">
+              Come build the open lakehouse with us.
+            </h1>
+          </div>
+          <p className="relative mx-auto mt-8 hidden max-w-xl text-xl min-[500px]:mt-7 leading-relaxed text-white min-[500px]:mx-0 min-[500px]:block lg:text-xl">
             A free, community-run hub: a weekly podcast, meetups around the world, and guides
             written by the people who maintain the projects.
           </p>
