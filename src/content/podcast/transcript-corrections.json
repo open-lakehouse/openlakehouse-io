@@ -1,5 +1,5 @@
 {
-  "$comment": "Fixes for words the transcription service mishears. Applied to every transcript by scripts/fetch-podcast.ts on each run (idempotent). Each entry: [regex, replacement]; matching is case-insensitive on word boundaries. Add new mishearings here rather than editing transcripts by hand.",
+  "$comment": "Fixes for words the transcription service mishears. Applied to every transcript by scripts/fetch-podcast.ts on each run (idempotent). Each entry: [regex, replacement]; matching is case-insensitive on word boundaries. Add new mishearings here rather than editing transcripts by hand. Rules run top to bottom, so a narrow rule (parquet-java) goes before the general one it protects (Parquet). Casing rules are fine for project names that are also English words only when every use in the transcripts means the project; check with grep first.",
   "corrections": [
     [
       "pypymon",
@@ -14,7 +14,7 @@
       "Lakekeeper"
     ],
     [
-      "hootie|hoodie|foodie",
+      "hootie|hoodie|foodie|hooty",
       "Hudi"
     ],
     [
@@ -82,7 +82,7 @@
       "Sev Zero"
     ],
     [
-      "s pips",
+      "s[ -]?pips",
       "SPIPs"
     ],
     [
@@ -156,6 +156,214 @@
     [
       "raman garib",
       "Ramin Gharib"
+    ],
+    [
+      "s[ -]pip|cespip",
+      "SPIP"
+    ],
+    [
+      "cweed ?fs|cwdfs",
+      "SeaweedFS"
+    ],
+    [
+      "minio",
+      "MinIO"
+    ],
+    [
+      "colymer",
+      "Columnar"
+    ],
+    [
+      "aero",
+      "Arrow"
+    ],
+    [
+      "pyarrow",
+      "PyArrow"
+    ],
+    [
+      "lance ?db",
+      "LanceDB"
+    ],
+    [
+      "pg ?vector",
+      "pgvector"
+    ],
+    [
+      "cud\\? cdf",
+      "cuDF? cuDF"
+    ],
+    [
+      "qdf|c ?udf",
+      "cuDF"
+    ],
+    [
+      "nvidia",
+      "NVIDIA"
+    ],
+    [
+      "datafusion comment",
+      "DataFusion Comet"
+    ],
+    [
+      "(?<=there's )comment(?= and then)|(?<=apache )comment",
+      "Comet"
+    ],
+    [
+      "datafusion java",
+      "DataFusion Java"
+    ],
+    [
+      "datafusion spark",
+      "DataFusion Spark"
+    ],
+    [
+      "datafusion contrib",
+      "datafusion-contrib"
+    ],
+    [
+      "datafusion-distributed",
+      "datafusion-distributed"
+    ],
+    [
+      "gunner",
+      "Gunnar"
+    ],
+    [
+      "hardwood",
+      "Hardwood"
+    ],
+    [
+      "irs c",
+      "IRC"
+    ],
+    [
+      "rest catalog",
+      "REST catalog"
+    ],
+    [
+      "scott haynes",
+      "Scott Haines"
+    ],
+    [
+      "cloud code",
+      "Claude Code"
+    ],
+    [
+      "cloud design",
+      "Claude Design"
+    ],
+    [
+      "club's great",
+      "Claude's great"
+    ],
+    [
+      "(?<=kept using )cloud|(?<=allowed )cloud(?= to)|(?<=like using )cloud(?= for design)",
+      "Claude"
+    ],
+    [
+      "open ai(?= (?:spec|compatible))",
+      "OpenAI"
+    ],
+    [
+      "hip ?chat",
+      "HipChat"
+    ],
+    [
+      "nano banana",
+      "Nano Banana"
+    ],
+    [
+      "ci ?c ?d",
+      "CI/CD"
+    ],
+    [
+      "open policy agent",
+      "Open Policy Agent"
+    ],
+    [
+      "traditional sas",
+      "traditional SaaS"
+    ],
+    [
+      "eu id(?= type)|uid(?= type)",
+      "UUID"
+    ],
+    [
+      "grpc",
+      "gRPC"
+    ],
+    [
+      "unity catalog",
+      "Unity Catalog"
+    ],
+    [
+      "omnigent",
+      "Omnigent"
+    ],
+    [
+      "(?<!tip of the )iceberg",
+      "Iceberg"
+    ],
+    [
+      "iceberg summit",
+      "Iceberg Summit"
+    ],
+    [
+      "parquet[ -]java",
+      "parquet-java"
+    ],
+    [
+      "parquet(?![ -]java)",
+      "Parquet"
+    ],
+    [
+      "(?<!single )arrow",
+      "Arrow"
+    ],
+    [
+      "delta rust",
+      "delta-rs"
+    ],
+    [
+      "delta(?![ -]rs\\b| between| of\\b)",
+      "Delta"
+    ],
+    [
+      "delta lake",
+      "Delta Lake"
+    ],
+    [
+      "py ?spark",
+      "PySpark"
+    ],
+    [
+      "spark",
+      "Spark"
+    ],
+    [
+      "comet",
+      "Comet"
+    ],
+    [
+      "gluten",
+      "Gluten"
+    ],
+    [
+      "polars",
+      "Polars"
+    ],
+    [
+      "flink",
+      "Flink"
+    ],
+    [
+      "airflow",
+      "Airflow"
+    ],
+    [
+      "duck ?db",
+      "DuckDB"
     ]
   ]
 }

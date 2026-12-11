@@ -188,7 +188,7 @@ full text of every article is mirrored in /llms-full.txt.
 - [Daniel Tenedorio](https://openlakehouse.io/authors/daniel-tenedorio)
 - [Geir Alstad](https://openlakehouse.io/authors/geir-alstad)
 - [Kseniia Sumarokova](https://openlakehouse.io/authors/kseniia-sumarokova)
-- [Lisa Cao](https://openlakehouse.io/authors/lisa-cao)
+- [Lisa N. Cao](https://openlakehouse.io/authors/lisa-cao)
 - [Melvyn Peignon](https://openlakehouse.io/authors/melvyn-peignon)
 - [MLflow Team](https://openlakehouse.io/authors/mlflow-team)
 - [Raul Marin](https://openlakehouse.io/authors/raul-marin)
