@@ -27,17 +27,20 @@ const Index = () => (
     />
     <SiteHeader />
     <main className="flex-1">
+      {/* The community: what's happening this week and who's here. */}
       <Hero />
       <HomeThisWeek />
       <HomeMeetups />
       <PodcastSection />
+      <VideosCarousel />
+      {/* The projects we cover: the hinge into learning. */}
       <LogoMarquee />
+      {/* Learn: start, why open, what's in the stack, what's next, how it fits together. */}
       <HomeMasterclasses />
-      <Technologies />
       <HomeOpenSourceDataEngineering />
+      <Technologies />
       <HomeAgentic />
       <HomeArchitectures />
-      <VideosCarousel />
       <FAQ />
     </main>
     <SiteFooter />

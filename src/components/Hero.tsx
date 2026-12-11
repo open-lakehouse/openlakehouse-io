@@ -588,6 +588,27 @@ export const Hero = () => {
         }}
       />
 
+      {/* Scrims keep the white copy readable over the bright sky and the cabin art:
+          from the top on phones (copy is centered over the art), from the left above that. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 min-[500px]:hidden"
+        style={{
+          zIndex: 15,
+          background:
+            "linear-gradient(180deg, hsl(var(--navy-900) / 0.55) 0%, hsl(var(--navy-900) / 0.3) 55%, transparent 85%)",
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 hidden min-[500px]:block"
+        style={{
+          zIndex: 15,
+          background:
+            "linear-gradient(90deg, hsl(var(--navy-900) / 0.55) 0%, hsl(var(--navy-900) / 0.3) 40%, transparent 65%)",
+        }}
+      />
+
       <div
         className="container relative min-w-0 self-start pointer-events-none pt-8 pb-20 md:pt-12 md:pb-24"
         style={{ zIndex: 20 }}
