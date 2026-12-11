@@ -80,7 +80,7 @@ const DiscussionThread = () => {
       <h2 id="discussion-heading" className="text-xl font-semibold tracking-tight">
         Discuss this on GitHub
       </h2>
-      <div ref={hostRef} className="giscus mt-6 min-h-[12rem]" />
+      <div ref={hostRef} className={failed ? "giscus mt-6" : "giscus mt-6 min-h-[12rem]"} />
       {failed && (
         <p className="mt-4 text-sm text-muted-foreground">
           The comments could not load.{" "}
