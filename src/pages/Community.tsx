@@ -72,7 +72,7 @@ const Community = () => {
       path="/community"
     />
     <SiteHeader />
-    <main className="flex-1">
+    <main id="main-content" tabIndex={-1} className="flex-1">
       {/* Hero */}
       <section className="relative overflow-hidden bg-brand-gradient">
         <div className="container py-24 md:py-32 text-center max-w-4xl mx-auto animate-[fade-up_0.8s_ease-out]">

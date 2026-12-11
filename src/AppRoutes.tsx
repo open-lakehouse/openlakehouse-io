@@ -26,6 +26,7 @@ import AgenticDataEngineering from "./pages/guides/AgenticDataEngineering";
 import SparkMasterclass from "./pages/projects/SparkMasterclass";
 import { SparkMatrix, SparkMatrixFaq, SparkMatrixMethod, SparkMatrixTable } from "./lazyPages";
 import NotFound from "./pages/NotFound";
+import { SkipLink } from "@/components/SkipLink";
 
 import PodcastIndex from "./pages/podcast/PodcastIndex";
 import EpisodePage from "./pages/podcast/EpisodePage";
@@ -35,6 +36,8 @@ import { INDUSTRIES, PATTERNS, HUB_PATH, industryPath, patternPath } from "./con
 import { SHOW, episodes, episodePath } from "./content/podcast";
 
 export const AppRoutes = () => (
+  <>
+    <SkipLink />
     <Routes>
       <Route path="/" element={<Index />} />
       <Route path="/faq" element={<FaqPage />} />
@@ -66,6 +69,7 @@ export const AppRoutes = () => (
       <Route path="/podcast/:slug" element={<EpisodePage />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
+  </>
 );
 
 /** Every URL the app serves, for scripts/prerender.mjs. */

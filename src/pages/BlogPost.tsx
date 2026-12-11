@@ -84,7 +84,7 @@ const BlogPost = () => {
         noindex={post.status === "preview"}
       />
       <SiteHeader />
-      <main className="flex-1">
+      <main id="main-content" tabIndex={-1} className="flex-1">
         <PostLayout post={post} surface="blog" />
       </main>
       <SiteFooter />

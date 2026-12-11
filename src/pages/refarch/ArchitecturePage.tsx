@@ -53,7 +53,7 @@ const ArchitecturePage = () => {
         jsonLd={patternJsonLd(p)}
       />
       <SiteHeader />
-      <main className="flex-1">
+      <main id="main-content" tabIndex={-1} className="flex-1">
         <Hero eyebrow={`${p.category} · Open reference architecture`} title={p.title} sub={p.stackLine} crumbs={[{ name: "Home", to: "/" }, { name: "Reference Architectures", to: "/reference-architectures" }, { name: p.title }]}>
           <p className="mt-4 max-w-3xl text-white/75">{p.tagline}</p>
           <div className="mt-6 flex flex-wrap gap-2 text-xs">

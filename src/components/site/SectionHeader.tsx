@@ -30,7 +30,8 @@ export const SectionHeader = ({
         <p
           className={cn(
             "text-sm font-medium uppercase tracking-widest",
-            inverse ? "text-green-300" : "text-primary",
+            // Green/800 in light: Green/600 is 3.1:1 on white, below AA for small text.
+            inverse ? "text-green-300" : "text-green-800 dark:text-primary",
           )}
         >
           {eyebrow}

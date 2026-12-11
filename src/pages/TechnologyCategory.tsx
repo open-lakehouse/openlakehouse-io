@@ -5,6 +5,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { Seo } from "@/components/Seo";
 import { PolicastFlow } from "@/components/PolicastFlow";
+import { EditOnGitHub } from "@/components/EditOnGitHub";
 import { OpenLineageFlow } from "@/components/OpenLineageFlow";
 // pdfjs needs browser APIs, so the reader loads only in the browser; the
 // build-time prerender renders the download link without it.
@@ -79,7 +80,7 @@ const TechnologyCategory = () => {
     return (
       <div className="min-h-screen flex flex-col">
         <SiteHeader />
-        <main className="container py-32 text-center">
+        <main id="main-content" tabIndex={-1} className="container py-32 text-center">
           <h1 className="text-3xl font-bold">Category not found</h1>
           <Link to="/" className="mt-6 inline-block text-primary">Back home</Link>
         </main>
@@ -96,7 +97,7 @@ const TechnologyCategory = () => {
         path={`/technologies/${slug}`}
       />
       <SiteHeader />
-      <main className="flex-1">
+      <main id="main-content" tabIndex={-1} className="flex-1">
         <section className="bg-brand-gradient text-primary-foreground">
           <div className="container py-20 md:py-28">
             <Link to="/" className="inline-flex items-center gap-1.5 text-sm text-white/80 hover:text-white mb-6">
@@ -210,6 +211,9 @@ const TechnologyCategory = () => {
           </>
         )}
 
+        <section className="container pb-20">
+          <EditOnGitHub path="src/pages/TechnologyCategory.tsx" />
+        </section>
       </main>
       <SiteFooter />
     </div>

@@ -10,6 +10,7 @@ import { TableOfContents } from "@/components/blog/TableOfContents";
 import { SeriesNav } from "@/components/blog/SeriesNav";
 import { useArticleOutline } from "@/hooks/use-article-outline";
 import { PostCardLink } from "@/components/PostCardLink";
+import { EditOnGitHub } from "@/components/EditOnGitHub";
 import {
   type Post,
   formatCategory,
@@ -197,6 +198,12 @@ export const PostLayout = ({ post, surface }: { post: Post; surface: PostLayoutS
               <Body />
             </MdxProvider>
           </div>
+
+          {post.sourcePath && (
+            <div className="mt-10">
+              <EditOnGitHub path={post.sourcePath} />
+            </div>
+          )}
 
           {series && <SeriesNav nav={series} surface={surface} />}
 

@@ -1,5 +1,5 @@
 import { Helmet } from "react-helmet-async";
-import { absoluteUrl, canonicalUrl, SITE_NAME } from "@/lib/seo";
+import { absoluteUrl, canonicalUrl, SITE_NAME, SOCIAL_CARD_SIZE, socialCardFor } from "@/lib/seo";
 
 type SeoProps = {
   title: string;
@@ -8,6 +8,7 @@ type SeoProps = {
   /** Override the local canonical for content republished from another site. */
   canonical?: string;
   type?: "website" | "article" | "profile";
+  /** Social image. Defaults to the generated card for the path (socialCardFor). */
   image?: string;
   /** Any number of JSON-LD objects to attach to this page. */
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
@@ -36,7 +37,9 @@ export const Seo = ({
   noindex = false,
 }: SeoProps) => {
   const url = canonical ?? canonicalUrl(path);
-  const imageUrl = absoluteUrl(image);
+  // Only the generated cards have known dimensions; a page's own image may be any size.
+  const generated = !image;
+  const imageUrl = absoluteUrl(image ?? socialCardFor(path));
   const fullTitle = suffix && !title.includes(SITE_NAME) ? `${title} — ${SITE_NAME}` : title;
   const ldArr = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : [];
 
@@ -51,11 +54,14 @@ export const Seo = ({
       <meta property="og:url" content={url} />
       <meta property="og:type" content={type} />
       <meta property="og:site_name" content={SITE_NAME} />
-      {imageUrl && <meta property="og:image" content={imageUrl} />}
-      <meta name="twitter:card" content={imageUrl ? "summary_large_image" : "summary"} />
+      <meta property="og:image" content={imageUrl} />
+      {generated && <meta property="og:image:width" content={String(SOCIAL_CARD_SIZE.width)} />}
+      {generated && <meta property="og:image:height" content={String(SOCIAL_CARD_SIZE.height)} />}
+      <meta property="og:image:alt" content={title} />
+      <meta name="twitter:card" content="summary_large_image" />
       <meta name="twitter:title" content={fullTitle} />
       <meta name="twitter:description" content={description} />
-      {imageUrl && <meta name="twitter:image" content={imageUrl} />}
+      <meta name="twitter:image" content={imageUrl} />
       {ldArr.map((obj, i) => (
         <script key={i} type="application/ld+json">
           {JSON.stringify(obj)}

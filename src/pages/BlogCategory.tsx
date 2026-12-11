@@ -20,7 +20,7 @@ const BlogCategory = () => {
         path={`/blog/category/${category}`}
       />
       <SiteHeader />
-      <main className="flex-1">
+      <main id="main-content" tabIndex={-1} className="flex-1">
         {/* Keyed so search and paging reset when switching categories. */}
         <BlogIndex key={category} category={category} />
       </main>

@@ -44,7 +44,7 @@ const ReferenceArchitectures = () => (
   <div className="flex min-h-screen flex-col">
     <Seo title="Open Source Data Engineering Reference Architectures" description={HUB_META} path={HUB_PATH} jsonLd={hubJsonLd()} />
     <SiteHeader />
-    <main className="flex-1">
+    <main id="main-content" tabIndex={-1} className="flex-1">
       <Hero eyebrow="Open source" title="Data engineering reference architectures" sub={`${HUB_TAGLINE}.`}>
         <div className="mt-8">
           <ArchitectureSearch dark />

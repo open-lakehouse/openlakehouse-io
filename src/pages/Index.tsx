@@ -26,7 +26,7 @@ const Index = () => (
       jsonLd={[organizationJsonLd, websiteJsonLd]}
     />
     <SiteHeader />
-    <main className="flex-1">
+    <main id="main-content" tabIndex={-1} className="flex-1">
       {/* The community: what's happening this week and who's here. */}
       <Hero />
       <HomeThisWeek />

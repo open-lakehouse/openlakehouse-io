@@ -72,7 +72,8 @@
     --secondary-foreground: var(--navy-800);
 
     --muted: var(--navy-100);
-    --muted-foreground: var(--navy-500);
+    /* Navy/500 is 3.9:1 on white and 3.7:1 on the secondary/40 band; Navy/600 clears AA on both. */
+    --muted-foreground: var(--navy-600);
 
     /* Accent = Blue */
     --accent: var(--blue-600);
@@ -534,3 +535,23 @@ button.smx-c { @apply cursor-pointer outline-none focus-visible:ring-2 focus-vis
 .smx-cellmark { @apply rounded-sm bg-black/15 px-0.5 text-[0.55rem] font-bold leading-[1.1] dark:bg-white/25; }
 .smx-mark { @apply inline-flex items-center gap-1 rounded-full border border-border bg-background px-1.5 py-0.5 text-[0.65rem] font-medium text-muted-foreground; }
 .smx-mark-glyph { @apply font-bold text-muted-foreground; }
+
+/* The skip link moves focus into <main id="main-content">; it is a landmark, not a control. */
+#main-content:focus {
+  outline: none;
+}
+
+/* Continuous motion stops for reduced-motion readers. Entrance fades and
+   hover transitions are one-shot and stay. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-pulse,
+  .animate-blob-1,
+  .animate-blob-2,
+  .animate-blob-3,
+  .animate-blob-4 {
+    animation: none;
+  }
+}

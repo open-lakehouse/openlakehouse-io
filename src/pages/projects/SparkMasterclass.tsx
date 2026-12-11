@@ -70,6 +70,21 @@ const bookLd = {
   },
 };
 
+// Course is the rich-result type for a free, self-paced online course; the
+// book itself is described by bookLd above.
+const courseLd = {
+  "@context": "https://schema.org",
+  "@type": "Course",
+  name: TITLE,
+  description: META_DESCRIPTION,
+  url: canonicalUrl(SLUG),
+  provider: openLakehouseOrg,
+  inLanguage: "en",
+  isAccessibleForFree: true,
+  offers: { "@type": "Offer", price: 0, priceCurrency: "USD" },
+  hasCourseInstance: { "@type": "CourseInstance", courseMode: ["online", "self-paced"] },
+};
+
 const faqLd = {
   "@context": "https://schema.org",
   "@type": "FAQPage",
@@ -98,10 +113,10 @@ const SparkMasterclass = () => (
       title={`${TITLE}: an open online book on Apache Spark ${SPARK_VERSION}`}
       description={META_DESCRIPTION}
       path={SLUG}
-      jsonLd={[bookLd, faqLd, breadcrumbLd]}
+      jsonLd={[bookLd, courseLd, faqLd, breadcrumbLd]}
     />
     <SiteHeader />
-    <main className="flex-1">
+    <main id="main-content" tabIndex={-1} className="flex-1">
       <section className="bg-brand-gradient text-primary-foreground">
         <div className="container py-20 md:py-28">
           <Link to="/learn" className="inline-flex items-center gap-1.5 text-sm text-white/80 hover:text-white mb-6">

@@ -21,7 +21,7 @@ const LearnCategory = () => {
         path={`/learn/${category}`}
       />
       <SiteHeader />
-      <main className="flex-1">
+      <main id="main-content" tabIndex={-1} className="flex-1">
         <section className="relative overflow-hidden bg-brand-gradient">
           <div className="container py-20 md:py-24 max-w-4xl mx-auto animate-[fade-up_0.8s_ease-out]">
             <Link to="/learn" className="text-sm text-white/80 hover:text-white">← Learn</Link>

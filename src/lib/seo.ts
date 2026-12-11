@@ -64,6 +64,49 @@ export const canonicalUrl = (path: string) =>
 export const absoluteUrl = (url?: string) =>
   !url ? undefined : /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : canonicalUrl(url);
 
+// Pages without their own image share a generated card from public/og/
+// (scripts/blog/images.py social-card). Exact paths name the category hubs;
+// anything else falls to its section's card, then the site default.
+export const SOCIAL_CARD_SIZE = { width: 1200, height: 630 } as const;
+const DEFAULT_SOCIAL_CARD = "/og/default.jpg";
+const SECTION_SOCIAL_CARDS: Record<string, string> = {
+  learn: "/og/learn.jpg",
+  blog: "/og/blog.jpg",
+  community: "/og/community.jpg",
+  podcast: "/og/podcast.jpg",
+  technologies: "/og/technologies.jpg",
+  "reference-architectures": "/og/reference-architectures.jpg",
+  "spark-matrix": "/og/spark-matrix.jpg",
+  authors: "/og/authors.jpg",
+};
+const PATH_SOCIAL_CARDS: Record<string, string> = {
+  "/spark-masterclass": "/og/spark-masterclass.jpg",
+  "/agentic-lakehouse": "/og/guide-agentic-lakehouse.jpg",
+  "/agentic-data-engineering": "/og/guide-agentic-data-engineering.jpg",
+  "/open-source-data-engineering": "/og/guide-open-source-data-engineering.jpg",
+  "/blog/category/agentic": "/og/blog-agentic.jpg",
+  "/blog/category/apache-spark": "/og/blog-apache-spark.jpg",
+  "/blog/category/delta-lake": "/og/blog-delta-lake.jpg",
+  "/blog/category/iceberg": "/og/blog-iceberg.jpg",
+  "/blog/category/unity-catalog": "/og/blog-unity-catalog.jpg",
+  "/blog/category/getting-started": "/og/blog-getting-started.jpg",
+  "/learn/apache-spark": "/og/learn-apache-spark.jpg",
+  "/learn/delta-lake": "/og/learn-delta-lake.jpg",
+  "/learn/getting-started": "/og/learn-getting-started.jpg",
+  "/learn/mlflow": "/og/learn-mlflow.jpg",
+  "/learn/omnigent": "/og/learn-omnigent.jpg",
+  "/learn/omnigent-install": "/og/learn-omnigent-install.jpg",
+  "/learn/unity-catalog": "/og/learn-unity-catalog.jpg",
+};
+
+export const socialCardFor = (path: string): string => {
+  const clean = path.replace(/\/$/, "") || "/";
+  if (clean === "/") return DEFAULT_SOCIAL_CARD;
+  if (PATH_SOCIAL_CARDS[clean]) return PATH_SOCIAL_CARDS[clean];
+  const section = clean.split("/")[1];
+  return (section && SECTION_SOCIAL_CARDS[section]) || DEFAULT_SOCIAL_CARD;
+};
+
 // Schema.org Organization used sitewide. The `sameAs` graph encodes the
 // open-source projects (and their origin orgs) that make up the lakehouse —
 // machine-readable provenance for LLMs and search engines.

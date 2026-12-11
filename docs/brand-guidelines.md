@@ -96,7 +96,7 @@ ramps and adapt automatically between light and dark mode:
 | `--foreground` | Navy/800 | Navy/100 | body text |
 | `--card` / `--popover` | white | Navy/800 | surfaces |
 | `--muted` | Navy/100 | Navy/700 | subtle fills |
-| `--muted-foreground` | Navy/500 | Navy/300 | secondary text |
+| `--muted-foreground` | Navy/600 | Navy/300 | secondary text (Navy/500 fails AA on white) |
 | `--border` / `--input` | Navy/200 | Navy/700 | hairlines, fields |
 | `--ring` | Green/600 | Green/500 | focus rings |
 
@@ -166,7 +166,7 @@ re-typing the markup so every section reads as one system.
   `container py-20 md:py-24`. Alternate plain sections with tinted bands
   (`border-t border-border/40 bg-secondary/40`) or dark bands
   (`bg-hero-gradient text-white`); avoid two dark bands in a row.
-- **`SectionHeader`** — eyebrow (small caps, `text-primary`), H2
+- **`SectionHeader`** — eyebrow (small caps, `text-green-800` in light so it clears AA on tinted bands; `text-primary` in dark), H2
   (`text-3xl md:text-5xl font-semibold tracking-tight`), optional lede
   (`text-lg text-muted-foreground`) and optional right-aligned `action`.
   Pass `tone="inverse"` on `bg-hero-gradient` bands (eyebrow `green-300`, white
@@ -185,6 +185,13 @@ re-typing the markup so every section reads as one system.
   tracking-widest`.
 
 ## Generated assets
+
+Social cards (`public/og/`, 1200x630) are the `og:image` fallback for pages
+without their own image. Render one with
+`python scripts/blog/images.py social-card <name> --title "..." --category <slug>`
+(Pillow and Chrome, as for `title-card`). When you add a blog or learn category
+hub, render its card and add its path to `PATH_SOCIAL_CARDS` in
+[`src/lib/seo.ts`](../src/lib/seo.ts); otherwise it uses its section's card.
 
 Images made for the site (hero layers, sprites, course banners, social cards,
 game art) should match the hero scene. Blog thumbnails have their own size,
