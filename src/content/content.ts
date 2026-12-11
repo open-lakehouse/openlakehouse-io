@@ -79,6 +79,8 @@ export type Post = {
   series?: string;
   /** Position in the series. Parts are ordered by this, then by date. */
   seriesPart?: number;
+  /** Repo path of the MDX file (for "Edit this page on GitHub"). */
+  sourcePath?: string;
   /** Raw MDX source (frontmatter included) for "view as Markdown" + LLM export. */
   raw: string;
   Component: ComponentType<any>;
@@ -145,6 +147,7 @@ function parsePosts(): Post[] {
       flowDiagram: data.flowDiagram ? String(data.flowDiagram) : undefined,
       series: data.series ? String(data.series) : undefined,
       seriesPart: Number.isInteger(data.seriesPart) ? data.seriesPart : undefined,
+      sourcePath: `src/content/${path.replace(/^\.\//, "")}`,
       raw: "",
       Component: postMods[path].default,
     });

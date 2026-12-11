@@ -4,7 +4,8 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { Seo } from "@/components/Seo";
 import { canonicalUrl, SITE_NAME, SITE_URL } from "@/lib/seo";
-import { GUIDE_NAV, type Guide, type GuideLink } from "@/content/agentic";
+import { EditOnGitHub } from "@/components/EditOnGitHub";
+import { GUIDE_NAV, GUIDE_SOURCE_PATH, type Guide, type GuideLink } from "@/content/agentic";
 import { patternBySlug, patternPath } from "@/content/reference-architectures";
 
 const publisher = { "@type": "Organization", name: SITE_NAME, url: SITE_URL };
@@ -201,6 +202,10 @@ export const GuidePage = ({ guide: g }: { guide: Guide }) => (
               ))}
             </dl>
           </section>
+
+          <div className="mt-10">
+            <EditOnGitHub path={GUIDE_SOURCE_PATH} />
+          </div>
         </article>
 
         <aside className="space-y-8 lg:sticky lg:top-24 lg:self-start">

@@ -34,6 +34,8 @@ export type Guide = {
 };
 
 export const GUIDES_UPDATED = "2026-11-21";
+/** The guide text lives in this module, so every guide edits the same file. */
+export const GUIDE_SOURCE_PATH = "src/content/agentic.ts";
 
 // The four guides that cross-reference each other everywhere on the site.
 export const GUIDE_NAV: { href: string; label: string; blurb: string }[] = [

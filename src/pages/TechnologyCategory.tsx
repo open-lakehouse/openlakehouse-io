@@ -5,6 +5,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { Seo } from "@/components/Seo";
 import { PolicastFlow } from "@/components/PolicastFlow";
+import { EditOnGitHub } from "@/components/EditOnGitHub";
 import { OpenLineageFlow } from "@/components/OpenLineageFlow";
 // pdfjs needs browser APIs, so the reader loads only in the browser; the
 // build-time prerender renders the download link without it.
@@ -210,6 +211,9 @@ const TechnologyCategory = () => {
           </>
         )}
 
+        <section className="container pb-20">
+          <EditOnGitHub path="src/pages/TechnologyCategory.tsx" />
+        </section>
       </main>
       <SiteFooter />
     </div>

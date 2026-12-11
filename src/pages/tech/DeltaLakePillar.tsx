@@ -4,6 +4,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { Seo } from "@/components/Seo";
 import { canonicalUrl } from "@/lib/seo";
+import { EditOnGitHub } from "@/components/EditOnGitHub";
 
 // ---------- Page data ----------
 
@@ -265,6 +266,9 @@ const DeltaLakePillar = () => (
           ))}
         </ul>
       </article>
+      <section className="container pb-20">
+        <EditOnGitHub path="src/pages/tech/DeltaLakePillar.tsx" />
+      </section>
     </main>
     <SiteFooter />
   </div>
