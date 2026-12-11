@@ -6,40 +6,9 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "@/components/ui/carousel";
 import { Calendar, Github, MessageCircle, Users, ExternalLink } from "lucide-react";
 import { Seo } from "@/components/Seo";
-import meetup1 from "@/assets/meetups/meetup-1.jpg.asset.json";
-import meetup2 from "@/assets/meetups/meetup-2.jpg.asset.json";
-import meetup3 from "@/assets/meetups/meetup-3.jpg.asset.json";
-import meetup4 from "@/assets/meetups/meetup-4.jpg.asset.json";
-import meetup5 from "@/assets/meetups/meetup-5.jpg.asset.json";
-import meetup6 from "@/assets/meetups/meetup-6.jpg.asset.json";
-import meetup7 from "@/assets/meetups/meetup-7.jpg.asset.json";
-import meetup8 from "@/assets/meetups/meetup-8.jpg.asset.json";
-import meetup9 from "@/assets/meetups/meetup-9.jpg.asset.json";
-import meetup10 from "@/assets/meetups/meetup-10.jpg.asset.json";
-import meetup11 from "@/assets/meetups/meetup-11.jpg.asset.json";
-import meetup12 from "@/assets/meetups/meetup-12.jpg.asset.json";
-import meetup13 from "@/assets/meetups/meetup-13.jpg.asset.json";
-import meetup14 from "@/assets/meetups/meetup-14.jpg.asset.json";
+import { MEETUP_GALLERY } from "@/content/community";
 
-
-
-// Hand-tuned order: alternate audience, atmosphere, portraits, detail shots
-const gallery = [
-  { src: meetup3.url, alt: "Open Lakehouse + AI Amsterdam — speakers with mascots" },
-  { src: meetup8.url, alt: "Packed audience watching a Spark talk" },
-  { src: meetup14.url, alt: "Open Lakehouse Mini Summit attendees smiling for a group photo" },
-  { src: meetup9.url, alt: "Open Lakehouse Meetup stickers — Iceberg, Delta Lake, and more" },
-  { src: meetup10.url, alt: "Evening dinner under string lights at an Open Lakehouse meetup" },
-  { src: meetup1.url, alt: "Packed room at an Open Lakehouse meetup" },
-  { src: meetup13.url, alt: "Daft talk: Your Lakehouse Has Everything You Need" },
-  { src: meetup11.url, alt: "Speaker presenting Delta Lake kernel architecture" },
-  { src: meetup4.url, alt: "Attendees during a session at Open Lakehouse Amsterdam" },
-  { src: meetup12.url, alt: "Outdoor reception tent at night during an Open Lakehouse meetup" },
-  { src: meetup2.url, alt: "Speaker presenting at an Open Lakehouse meetup" },
-  { src: meetup5.url, alt: "Open Lakehouse meetup moment" },
-  { src: meetup7.url, alt: "Open Lakehouse meetup moment" },
-  { src: meetup6.url, alt: "Open Lakehouse meetup moment" },
-];
+const gallery = MEETUP_GALLERY;
 
 const channels = [
   {

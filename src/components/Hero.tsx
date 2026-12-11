@@ -4,6 +4,8 @@ import {
   useState,
   type CSSProperties,
 } from "react";
+import { Link } from "react-router-dom";
+import { ArrowRight } from "lucide-react";
 import { WaterRipples } from "./hero/waterRipples";
 import {
   drawShorelineWaves,
@@ -591,22 +593,27 @@ export const Hero = () => {
         style={{ zIndex: 20 }}
       >
         <div className="hero-copy-shadow relative min-w-0 max-w-2xl text-center animate-[fade-up_0.8s_ease-out] min-[500px]:text-left">
-          <h1 className="relative text-5xl md:text-6xl lg:text-7xl font-semibold tracking-tight text-white leading-[1.03] drop-shadow-[0_4px_24px_rgba(0,0,0,0.5)]">
-            What is the Open<br /> Lakehouse?
+          <h1 className="relative text-balance text-4xl md:text-5xl lg:text-6xl font-semibold tracking-tight text-white leading-[1.03] drop-shadow-[0_4px_24px_rgba(0,0,0,0.5)]">
+            Come build the open lakehouse with us.
           </h1>
           <p className="relative mx-auto mt-8 hidden max-w-xl text-xl leading-relaxed text-white/90 drop-shadow-[0_2px_12px_rgba(0,0,0,0.5)] min-[500px]:mx-0 min-[500px]:block lg:text-xl">
-            <span className="min-[800px]:hidden">
-              Your data, in open formats, on storage
-              <br />
-              you control, readable by any engine
-              <br />
-              you choose, today and ten years from now.
-            </span>
-            <span className="hidden min-[800px]:inline">
-              Your data, in open formats, on storage you control, readable by any
-              engine you choose, today and ten years from now.
-            </span>
+            A free, community-run hub: a weekly podcast, meetups around the world, and guides
+            written by the people who maintain the projects.
           </p>
+          <div className="pointer-events-auto relative mt-8 flex flex-wrap justify-center gap-3 min-[500px]:justify-start">
+            <Link
+              to="/community"
+              className="inline-flex items-center gap-1.5 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-lg transition-all hover:gap-2.5 hover:bg-primary/90"
+            >
+              Join the community <ArrowRight aria-hidden="true" className="h-4 w-4" />
+            </Link>
+            <Link
+              to="/learn"
+              className="inline-flex items-center rounded-full border border-white/60 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white backdrop-blur transition-colors hover:bg-white/20"
+            >
+              Start learning
+            </Link>
+          </div>
         </div>
       </div>
     </section>

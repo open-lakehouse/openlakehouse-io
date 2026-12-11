@@ -11,6 +11,8 @@ import { FAQ } from "@/components/FAQ";
 import { PodcastSection } from "@/components/PodcastSection";
 import { Seo } from "@/components/Seo";
 import { organizationJsonLd, websiteJsonLd, SITE_DESCRIPTION } from "@/lib/seo";
+import { HomeThisWeek } from "@/components/HomeThisWeek";
+import { HomeMeetups } from "@/components/HomeMeetups";
 import { HomeGettingStarted } from "@/components/HomeGettingStarted";
 import { HomeOpenSourceDataEngineering } from "@/components/HomeOpenSourceDataEngineering";
 
@@ -26,20 +28,17 @@ const Index = () => (
     <SiteHeader />
     <main className="flex-1">
       <Hero />
-      <LogoMarquee />
-      <HomeAgentic />
-      <Technologies />
-      <HomeArchitectures />
+      <HomeThisWeek />
+      <HomeMeetups />
       <PodcastSection />
-
-      <HomeOpenSourceDataEngineering />
-
-      <VideosCarousel />
-
+      <LogoMarquee />
       <HomeGettingStarted />
-
+      <Technologies />
+      <HomeOpenSourceDataEngineering />
+      <HomeAgentic />
+      <HomeArchitectures />
+      <VideosCarousel />
       <FAQ />
-
     </main>
     <SiteFooter />
   </div>
