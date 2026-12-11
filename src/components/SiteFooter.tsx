@@ -108,6 +108,12 @@ export const SiteFooter = () => {
                 </Link>
               </li>
               <li>
+                {/* Static file served from public/, so a plain link. */}
+                <a href="/feed.xml" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
+                  Blog RSS feed
+                </a>
+              </li>
+              <li>
                 {/* The wiki is its own site on a subdomain, not an SPA route. */}
                 <a href="https://wiki.openlakehouse.io/wiki/Main_Page" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
                   Open Lakehouse Wiki

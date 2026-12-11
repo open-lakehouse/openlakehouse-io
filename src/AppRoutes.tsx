@@ -30,6 +30,8 @@ import NotFound from "./pages/NotFound";
 import PodcastIndex from "./pages/podcast/PodcastIndex";
 import EpisodePage from "./pages/podcast/EpisodePage";
 import { allPosts, authors, categories, learnCategories, learnPosts, postPath } from "./content/content";
+import { catalogTags, tagPath } from "./content/catalog";
+import TagPage from "./pages/Tag";
 import { TECH_SLUGS } from "./pages/TechnologyCategory";
 import { INDUSTRIES, PATTERNS, HUB_PATH, industryPath, patternPath } from "./content/reference-architectures";
 import { SHOW, episodes, episodePath } from "./content/podcast";
@@ -64,6 +66,7 @@ export const AppRoutes = () => (
       <Route path="/authors/:slug" element={<AuthorPage />} />
       <Route path="/podcast" element={<PodcastIndex />} />
       <Route path="/podcast/:slug" element={<EpisodePage />} />
+      <Route path="/tags/:tag" element={<TagPage />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
 );
@@ -100,6 +103,7 @@ export const prerenderRoutes = (): string[] => {
     ...learnPosts.map((p) => postPath(p, "learn")),
     ...Object.keys(authors).map((a) => `/authors/${a}`),
     ...episodes.map(episodePath),
+    ...catalogTags.map(tagPath),
   ];
   return [...new Set(urls)];
 };

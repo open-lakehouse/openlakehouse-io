@@ -11,6 +11,8 @@
 import { writeFileSync, readdirSync, readFileSync, statSync, mkdirSync, rmSync } from "fs";
 import { resolve, join } from "path";
 import { SITE_URL, SITE_NAME, SITE_DESCRIPTION } from "../src/lib/seo";
+import { blogFeedItems, renderRss } from "../src/lib/feed";
+import { talkTags } from "../src/content/talk-tags";
 import {
   DEFINITION as GUIDE_DEFINITION,
   FAQS as GUIDE_FAQS,
@@ -67,7 +69,7 @@ const notesToMarkdown = (html: string) =>
     .replace(/&amp;/g, "&")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-const podcastWriteups: Record<string, { title: string; excerpt?: string }> = JSON.parse(
+const podcastWriteups: Record<string, { title: string; excerpt?: string; tags?: string[] }> = JSON.parse(
   readFileSync(resolve("src/content/podcast/writeups.json"), "utf8"),
 );
 const writeupBody = (slug: string) => {
@@ -182,6 +184,8 @@ interface PostRecord {
   originalUrl?: string;
   originalPublisher?: string;
   externalUrl?: string; // link-out entry: lives only at this URL
+  authorSlugs: string[];
+  tags: string[];
   body: string; // frontmatter-stripped MDX
 }
 
@@ -189,12 +193,23 @@ function parseFrontmatter(text: string): Frontmatter {
   const match = text.match(/^---\n([\s\S]*?)\n---/);
   if (!match) return {};
   const out: Frontmatter = {};
+  let listKey: string | null = null;
   for (const line of match[1].split("\n")) {
+    // YAML block list: a key with no value, followed by "  - item" lines.
+    const item = line.match(/^\s+-\s+(.*)$/);
+    if (item && listKey) {
+      (out[listKey] as string[]).push(item[1].trim().replace(/^["']|["']$/g, ""));
+      continue;
+    }
+    listKey = null;
     const m = line.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
     if (!m) continue;
     const key = m[1];
     const value = m[2].trim();
-    if (value.startsWith("[") && value.endsWith("]")) {
+    if (value === "") {
+      out[key] = [];
+      listKey = key;
+    } else if (value.startsWith("[") && value.endsWith("]")) {
       out[key] = value
         .slice(1, -1)
         .split(",")
@@ -261,6 +276,9 @@ function collectPosts(): PostRecord[] {
         originalUrl: asString(fm.originalUrl),
         originalPublisher: asString(fm.originalPublisher),
         externalUrl: asString(fm.externalUrl),
+        // Same rule as parsePosts in content.ts: `authors` list, or a single `author`.
+        authorSlugs: asArray(fm.authors).length ? asArray(fm.authors) : asArray(fm.author),
+        tags: asArray(fm.tags),
         body: stripFrontmatter(text),
       });
     }
@@ -309,6 +327,54 @@ const learnPosts = posts.filter(onLearn);
 const blogCategories = Array.from(new Set(blogPosts.map((p) => p.category))).sort();
 const learnCategories = Array.from(new Set(learnPosts.map((p) => p.category))).sort();
 
+// ---------- Talks and tags ----------
+// Mirrors src/content/videos.ts and catalog.ts: a talk needs a title, channel
+// and videoId and must not be visible: false. A tag page exists for each tag on
+// a published post, a podcast write-up or a talk.
+
+const VIDEOS_DIR = resolve("src/content/videos");
+
+interface TalkRecord {
+  channel: string;
+  title: string;
+  videoId?: string;
+  tags: string[];
+}
+
+function walkMdx(dir: string): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) return walkMdx(path);
+    return entry.endsWith(".mdx") ? [path] : [];
+  });
+}
+
+function collectTalks(): TalkRecord[] {
+  const talks: TalkRecord[] = [];
+  for (const file of walkMdx(VIDEOS_DIR)) {
+    const fm = parseFrontmatter(readFileSync(file, "utf8"));
+    const channel = asString(fm.channel);
+    const title = asString(fm.title);
+    if (!channel || !title || asString(fm.visible) === "false") continue;
+    const videoId = asString(fm.videoId);
+    if (!videoId) continue;
+    talks.push({ channel, title, videoId, tags: talkTags(channel, asArray(fm.tags)) });
+  }
+  return talks;
+}
+
+const talks = collectTalks();
+const podcastSlugs = new Set(podcastEpisodes.map((e) => e.slug));
+const tagSet = new Set<string>([
+  ...blogPosts.flatMap((p) => p.tags),
+  ...learnPosts.flatMap((p) => p.tags),
+  ...Object.entries(podcastWriteups)
+    .filter(([slug]) => podcastSlugs.has(slug))
+    .flatMap(([, w]) => w.tags ?? []),
+  ...talks.flatMap((t) => t.tags),
+]);
+const allTagSlugs = [...tagSet].sort();
+
 // ---------- sitemap.xml ----------
 
 function buildSitemapEntries(): SitemapEntry[] {
@@ -337,6 +403,10 @@ function buildSitemapEntries(): SitemapEntry[] {
       changefreq: "monthly",
       priority: "0.7",
     });
+  }
+
+  for (const tag of allTagSlugs) {
+    entries.push({ path: `/tags/${tag}`, changefreq: "weekly", priority: "0.5" });
   }
 
   for (const category of learnCategories) {
@@ -659,6 +729,36 @@ const sitemapEntries = buildSitemapEntries();
 writeFileSync(resolve("public/sitemap.xml"), renderSitemap(sitemapEntries));
 writeFileSync(resolve("public/llms.txt"), renderLlms());
 writeFileSync(resolve("public/llms-full.txt"), renderLlmsFull());
+
+// RSS for blog posts, newest first. Republished posts link to their canonical source, as their pages do.
+const authorNames = new Map(authors.map((a) => [a.slug, a.name]));
+writeFileSync(
+  resolve("public/feed.xml"),
+  renderRss(
+    {
+      title: "Open Lakehouse Blog",
+      link: `${BASE_URL}/blog`,
+      description: "Release notes, tutorials, and deep dives on Delta Lake, Apache Iceberg, Unity Catalog, MLflow, and Apache Spark.",
+      selfUrl: `${BASE_URL}/feed.xml`,
+    },
+    blogFeedItems(
+      blogPosts.map((p) => ({
+        category: p.category,
+        categoryLabel: formatCategory(p.category),
+        slug: p.slug,
+        title: p.title,
+        excerpt: p.excerpt,
+        date: p.date,
+        tags: p.tags,
+        authors: p.authorSlugs.map((a) => authorNames.get(a) ?? a),
+        originalUrl: p.originalUrl,
+        originalPublisher: p.originalPublisher,
+        externalUrl: p.externalUrl,
+      })),
+      BASE_URL,
+    ),
+  ),
+);
 
 // Guides: Markdown twins.
 for (const g of GUIDES) writeFileSync(resolve(`public${g.slug}.md`), guideMarkdown(g));
