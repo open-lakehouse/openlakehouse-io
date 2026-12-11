@@ -4,12 +4,11 @@ import { Check, Copy, FileCode } from "lucide-react";
 import { MdxProvider } from "@/components/MdxProvider";
 import { YouTubeEmbed } from "@/components/YouTubeEmbed";
 import { FlowDiagram } from "@/components/mdx/FlowDiagram";
-import { BlogCard } from "@/components/blog/BlogCard";
 import { ShareButtons } from "@/components/blog/ShareButtons";
 import { TableOfContents } from "@/components/blog/TableOfContents";
 import { SeriesNav } from "@/components/blog/SeriesNav";
 import { useArticleOutline } from "@/hooks/use-article-outline";
-import { PostCardLink } from "@/components/PostCardLink";
+import { CatalogCard, CatalogLink } from "@/components/catalog/CatalogCard";
 import {
   type Post,
   formatCategory,
@@ -17,10 +16,10 @@ import {
   getAuthor,
   learnPosts,
   posts,
-  relatedPosts,
   seriesNav,
   seriesPosition,
 } from "@/content/content";
+import { relatedForPost, tagPath } from "@/content/catalog";
 import { canonicalUrl } from "@/lib/seo";
 
 export type PostLayoutSurface = "blog" | "learn";
@@ -46,8 +45,8 @@ export const PostLayout = ({ post, surface }: { post: Post; surface: PostLayoutS
   const outline = useArticleOutline(articleRef, `${post.category}/${post.slug}`);
   const minutes = post.readingTime ?? outline.minutes;
   const series = seriesNav(post, cfg.pool());
-  // The series box already links every part, so recommend other posts.
-  const related = relatedPosts(post, series ? cfg.pool().filter((p) => !series.parts.includes(p)) : cfg.pool());
+  // The series box already links every part, so recommend anything but its parts.
+  const related = relatedForPost(post, series?.parts);
   const localPath = `${cfg.rootPath}/${post.category}/${post.slug}`;
 
   // Static .md file emitted at build time + served by dev middleware.
@@ -203,9 +202,13 @@ export const PostLayout = ({ post, surface }: { post: Post; surface: PostLayoutS
           {post.tags.length > 0 && (
             <div className="mt-12 flex flex-wrap gap-2 lg:hidden">
               {post.tags.map((t) => (
-                <span key={t} className="rounded-full bg-secondary px-2.5 py-1 text-xs text-secondary-foreground">
+                <Link
+                  key={t}
+                  to={tagPath(t)}
+                  className="rounded-full bg-secondary px-2.5 py-1 text-xs text-secondary-foreground transition-colors hover:text-primary"
+                >
                   #{t}
-                </span>
+                </Link>
               ))}
             </div>
           )}
@@ -228,12 +231,13 @@ export const PostLayout = ({ post, surface }: { post: Post; surface: PostLayoutS
                 {formatCategory(post.category)}
               </Link>
               {post.tags.map((t) => (
-                <span
+                <Link
                   key={t}
-                  className="inline-flex items-center rounded-full border border-border px-3 py-1 text-[0.8125rem] text-muted-foreground"
+                  to={tagPath(t)}
+                  className="inline-flex items-center rounded-full border border-border px-3 py-1 text-[0.8125rem] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
                 >
                   #{t}
-                </span>
+                </Link>
               ))}
             </div>
           </div>
@@ -243,14 +247,17 @@ export const PostLayout = ({ post, surface }: { post: Post; surface: PostLayoutS
               <h2 className={asideTitle}>Recommended</h2>
               <ul className="flex flex-col gap-4">
                 {related.map((r) => (
-                  <li key={`${r.category}/${r.slug}`}>
-                    <PostCardLink post={r} surface={surface} className="group flex flex-col gap-1">
+                  <li key={r.url}>
+                    <CatalogLink item={r} className="group flex flex-col gap-1">
                       <span className="text-[0.9375rem] font-medium leading-snug text-foreground transition-colors group-hover:text-primary">
                         {r.title}
-                        {r.externalUrl && <span className="text-muted-foreground"> ↗</span>}
+                        {r.external && <span className="text-muted-foreground"> ↗</span>}
                       </span>
-                      <span className="text-xs text-muted-foreground">{formatPostDate(r.date, "long")}</span>
-                    </PostCardLink>
+                      <span className="text-xs text-muted-foreground">
+                        {r.type}
+                        {r.date && ` · ${formatPostDate(r.date, "long")}`}
+                      </span>
+                    </CatalogLink>
                   </li>
                 ))}
               </ul>
@@ -272,7 +279,7 @@ export const PostLayout = ({ post, surface }: { post: Post; surface: PostLayoutS
             </div>
             <div className="grid gap-5 md:grid-cols-3">
               {related.map((r) => (
-                <BlogCard key={`${r.category}/${r.slug}`} post={r} surface={surface} variant="card" />
+                <CatalogCard key={r.url} item={r} />
               ))}
             </div>
           </div>

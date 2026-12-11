@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import logoUrl from "@/assets/bundled/olai-logo-white.png";
 import { ThemeToggle } from "./ThemeToggle";
+import { SearchButton } from "./search/SearchButton";
 import { Link, useLocation } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -88,11 +89,13 @@ export const SiteHeader = () => {
           >
             {SITE_NAV_CTA.label}
           </Link>
+          <SearchButton />
           <ThemeToggle />
         </nav>
 
         {/* Mobile controls */}
         <div className="flex md:hidden items-center gap-1">
+          <SearchButton />
           <ThemeToggle />
           <button
             ref={mobileToggleRef}
