@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { YouTubeEmbed } from "./YouTubeEmbed";
 import { CodeBlock } from "./CodeBlock";
 import { Figure } from "./mdx/Figure";
+import { LoopVideo } from "./mdx/LoopVideo";
 import { Callout } from "./mdx/Callout";
 import { Steps, Step } from "./mdx/Steps";
 import { FlowDiagram } from "./mdx/FlowDiagram";
@@ -16,6 +17,8 @@ const components = {
   // Available in every .mdx file — no import needed.
   YouTubeEmbed,
   Figure,
+  // Animations ship as MP4 with a poster, not GIF.
+  LoopVideo,
   Callout,
   Steps,
   Step,

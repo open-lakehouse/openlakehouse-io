@@ -11,23 +11,40 @@ originalPublisher: "systems/null"
 ---
 
 import img0 from "./ultimate-guide-spark-43-header.jpg";
-import img1 from "./spark-4-3-guide-rtm-stateful.gif";
-import img2 from "./spark-4-3-guide-rtm-live.gif";
-import img3 from "./spark-4-3-guide-scd2-flow.gif";
-import img4 from "./spark-4-3-guide-scd2-v1.gif";
-import img5 from "./spark-4-3-guide-scd2-v2.gif";
-import img6 from "./spark-4-3-guide-scd2-v3.gif";
-import img7 from "./spark-4-3-guide-feather.gif";
-import img8 from "./spark-4-3-guide-connect-client.gif";
-import img9 from "./spark-4-3-guide-connect-rest.gif";
-import img10 from "./spark-4-3-guide-zip.gif";
-import img11 from "./spark-4-3-guide-transpile.gif";
-import img12 from "./spark-4-3-guide-asof.gif";
-import img13 from "./spark-4-3-guide-json-table.gif";
-import img14 from "./spark-4-3-guide-variant.gif";
-import img15 from "./spark-4-3-guide-nanos.gif";
-import img16 from "./spark-4-3-guide-sql-extras.gif";
-import img17 from "./spark-4-3-guide-archives.gif";
+import img1 from "./spark-4-3-guide-rtm-stateful.mp4";
+import img1Poster from "./spark-4-3-guide-rtm-stateful-poster.webp";
+import img2 from "./spark-4-3-guide-rtm-live.mp4";
+import img2Poster from "./spark-4-3-guide-rtm-live-poster.webp";
+import img3 from "./spark-4-3-guide-scd2-flow.mp4";
+import img3Poster from "./spark-4-3-guide-scd2-flow-poster.webp";
+import img4 from "./spark-4-3-guide-scd2-v1.mp4";
+import img4Poster from "./spark-4-3-guide-scd2-v1-poster.webp";
+import img5 from "./spark-4-3-guide-scd2-v2.mp4";
+import img5Poster from "./spark-4-3-guide-scd2-v2-poster.webp";
+import img6 from "./spark-4-3-guide-scd2-v3.mp4";
+import img6Poster from "./spark-4-3-guide-scd2-v3-poster.webp";
+import img7 from "./spark-4-3-guide-feather.mp4";
+import img7Poster from "./spark-4-3-guide-feather-poster.webp";
+import img8 from "./spark-4-3-guide-connect-client.mp4";
+import img8Poster from "./spark-4-3-guide-connect-client-poster.webp";
+import img9 from "./spark-4-3-guide-connect-rest.mp4";
+import img9Poster from "./spark-4-3-guide-connect-rest-poster.webp";
+import img10 from "./spark-4-3-guide-zip.mp4";
+import img10Poster from "./spark-4-3-guide-zip-poster.webp";
+import img11 from "./spark-4-3-guide-transpile.mp4";
+import img11Poster from "./spark-4-3-guide-transpile-poster.webp";
+import img12 from "./spark-4-3-guide-asof.mp4";
+import img12Poster from "./spark-4-3-guide-asof-poster.webp";
+import img13 from "./spark-4-3-guide-json-table.mp4";
+import img13Poster from "./spark-4-3-guide-json-table-poster.webp";
+import img14 from "./spark-4-3-guide-variant.mp4";
+import img14Poster from "./spark-4-3-guide-variant-poster.webp";
+import img15 from "./spark-4-3-guide-nanos.mp4";
+import img15Poster from "./spark-4-3-guide-nanos-poster.webp";
+import img16 from "./spark-4-3-guide-sql-extras.mp4";
+import img16Poster from "./spark-4-3-guide-sql-extras-poster.webp";
+import img17 from "./spark-4-3-guide-archives.mp4";
+import img17Poster from "./spark-4-3-guide-archives-poster.webp";
 
 *Originally published on [systems/null](https://systemsnull.net/posts/data-engineering-ai/ultimate-guide-spark-43).*
 
@@ -94,7 +111,7 @@ trending = (clicks
     .start())
 ```
 
-<img src={img1} alt="Real-time Mode running dedup and a windowed count, measured in Real-time Mode and then with the streaming shuffle's flush wait at 1 ms" />
+<LoopVideo src={img1} poster={img1Poster} alt="Real-time Mode running dedup and a windowed count, measured in Real-time Mode and then with the streaming shuffle's flush wait at 1 ms" />
 
 Measured end to end on my machine (from the click's own timestamp to the broker's append time on the output topic, 200 clicks a second for 45 seconds), the same query looks like this in each mode:
 
@@ -110,7 +127,7 @@ The 50 ms median comes from a timer. The streaming shuffle flushes when its buff
 
 For a stateful example, the recommender keeps a taste vector per shopper, built from book embeddings, in `transformWithState` and rescores the catalog on every click. The recommendations therefore change a few milliseconds after each click:
 
-<img src={img2} alt="One shopper browsing: each click goes through Kafka into a transformWithState processor and comes back as fresh picks a few milliseconds later" />
+<LoopVideo src={img2} poster={img2Poster} alt="One shopper browsing: each click goes through Kafka into a transformWithState processor and comes back as fresh picks a few milliseconds later" />
 
 Real-time Mode still has several limits. `transformWithState` supports only Scala and Java, requires the RocksDB state store, and fires a processing-time timer on an idle key only when another row reaches its partition or the Real-time batch ends. `ASOF JOIN` is not supported. Pipelined stages also require cores concurrently, so the cluster must be sized for the whole pipeline rather than its widest stage.
 
@@ -147,15 +164,15 @@ STORED AS SCD TYPE 2
 TRACK HISTORY ON (price, station);
 ```
 
-<img src={img3} alt="The Kafka source for the menu change feed, then the Auto CDC flow in SQL with STORED AS SCD TYPE 2 and TRACK HISTORY ON (price, station)" />
+<LoopVideo src={img3} poster={img3Poster} alt="The Kafka source for the menu change feed, then the Auto CDC flow in SQL with STORED AS SCD TYPE 2 and TRACK HISTORY ON (price, station)" />
 
 `TRACK HISTORY ON` controls which changes open a new version. Changes to unlisted columns update the current version in place, which prevents corrections such as typo fixes from creating history entries. Publishing change events in batches and running the pipeline after each batch shows both cases:
 
-<img src={img4} alt="Batch 1: two dishes go on the menu, each with one open-ended version" />
+<LoopVideo src={img4} poster={img4Poster} alt="Batch 1: two dishes go on the menu, each with one open-ended version" />
 
-<img src={img5} alt="Batch 2: the smash burger goes up to 15.00 and the tacos move to the plancha, so their old versions close at 2 and new ones open; khao soi arrives" />
+<LoopVideo src={img5} poster={img5Poster} alt="Batch 2: the smash burger goes up to 15.00 and the tacos move to the plancha, so their old versions close at 2 and new ones open; khao soi arrives" />
 
-<img src={img6} alt={"Batch 3: fixing the \"Birra\" typo updates the tacos' current row in place, and taking khao soi off the menu closes its window instead of erasing it"} />
+<LoopVideo src={img6} poster={img6Poster} alt={"Batch 3: fixing the \"Birra\" typo updates the tacos' current row in place, and taking khao soi off the menu closes its window instead of erasing it"} />
 
 After the third run, the table contains the full history of each dish:
 
@@ -190,7 +207,7 @@ def run(single_task, runs=20):
     return df, (time.perf_counter() - t) / runs * 1000
 ```
 
-<img src={img7} alt="The same small aggregation with single-task execution off (two Exchanges in the plan) and on (none), with the time per query for each" />
+<LoopVideo src={img7} poster={img7Poster} alt="The same small aggregation with single-task execution off (two Exchanges in the plan) and on (none), with the time per query for each" />
 
 | singleTaskExecution | Operators in the executed plan | Time per query |
 |---|---|---|
@@ -218,7 +235,7 @@ with remote.getOrCreate() as spark:      # new in 4.3: sessions are context mana
         print("failed,    operation", e.operation_id)
 ```
 
-<img src={img8} alt="A Connect session in a with block printing the operation ID of a successful query and of a failed one" />
+<LoopVideo src={img8} poster={img8Poster} alt="A Connect session in a with block printing the operation ID of a successful query and of a failed one" />
 
 Second, the server's sessions and operations are now in the monitoring REST API ([SPARK-57941](https://issues.apache.org/jira/browse/SPARK-57941)), next to the SQL and streaming endpoints, where before they only lived in the Connect tab of the UI:
 
@@ -229,7 +246,7 @@ curl -s $API/connect/operations | jq '.[] | select(.operationId == env.OP)'
 
 Take the ID the client printed for the failure, and the server's record of that same operation has its state, timings, the SQL execution it ran and the full error:
 
-<img src={img9} alt="curl against the new /connect/sessions and /connect/operations endpoints, then the failed operation looked up by the ID the client printed" />
+<LoopVideo src={img9} poster={img9Poster} alt="curl against the new /connect/sessions and /connect/operations endpoints, then the failed operation looked up by the ID the client printed" />
 
 Because the Connect listener writes these events to the event log, the same endpoints work in the History Server after the application exits. Other Connect changes include the session context manager above ([SPARK-58159](https://issues.apache.org/jira/browse/SPARK-58159)), a `SQLContext` wrapper for existing code ([SPARK-57021](https://issues.apache.org/jira/browse/SPARK-57021)), an experimental `SPARK_LOCAL_CONNECT_REUSE=1` setting that keeps a local Connect server alive between runs ([SPARK-57787](https://issues.apache.org/jira/browse/SPARK-57787)), and broader support in the Connect JDBC driver for complex types, `DatabaseMetaData` keys and SQLSTATE class `08` connection errors. The `INVALID_HANDLE.SESSION_*` errors changed SQLSTATE from `HY000` to `08003`, so retry logic that matches SQLSTATE may need updating. Connect Gateway and the Rust-backed Python client are concurrent projects, not Spark 4.3 features.
 
@@ -237,7 +254,7 @@ Because the Connect listener writes these events to the event log, the same endp
 
 `DataFrame.zip` ([SPARK-55886](https://issues.apache.org/jira/browse/SPARK-55886), with Connect support in [SPARK-57247](https://issues.apache.org/jira/browse/SPARK-57247)) places two column projections of the same DataFrame side by side, row for row, without a join key. It replaces joins built on `monotonically_increasing_id()`, whose rows are not guaranteed to align. Both sides must originate from the same plan, with matching filters, sorts, joins and aggregations beneath the projections.
 
-<img src={img10} alt="Two projections of one DataFrame zipped back together row by row" />
+<LoopVideo src={img10} poster={img10Poster} alt="Two projections of one DataFrame zipped back together row by row" />
 
 The experimental Python UDF transpiler ([SPARK-55206](https://issues.apache.org/jira/browse/SPARK-55206)) is the one I've been waiting for since the UDF showdown, where the conclusion was that the fastest Python UDF is the one that never runs Python. With `spark.sql.experimental.optimizer.transpilePyUDFs=true` and ANSI mode on, PySpark reads simple UDF bodies when you define them and lowers them to Catalyst expressions, so `len(dish)` becomes Spark's own `length` and the `BatchEvalPython` step (and the Python worker, and the serialization) drops out of the plan:
 
@@ -251,7 +268,7 @@ def name_length(dish: str) -> int:
     return len(dish)
 ```
 
-<img src={img11} alt="The plan for the same UDF with transpilation off (BatchEvalPython, a Python worker) and on (no Python step, Spark's length)" />
+<LoopVideo src={img11} poster={img11Poster} alt="The plan for the same UDF with transpilation off (BatchEvalPython, a Python worker) and on (no Python step, Spark's length)" />
 
 The restrictions are not all documented together, so I read `pyspark/sql/udf.py` to collect them. Transpilation applies only to non-Arrow batched UDFs (hence `useArrow=False`), classic PySpark, ANSI mode, and function bodies that PySpark can recover from source, excluding an inline lambda passed directly to `udf()`. With ANSI mode disabled, PySpark warns and falls back because the generated expressions use ANSI semantics. The transpiler also preserves Python behavior where Spark differs: a transpiled `len` raises on NULL as CPython would, represented in the full plan by a `raise_error` branch. Parameter type hints keep the generated plan small. Other PySpark changes bound UDF input batches by bytes, implement more pandas API on Spark functions natively, remove Python 3.10 support, and raise the minimum NumPy version to 1.23.2.
 
@@ -266,27 +283,27 @@ ASOF JOIN feature_versions f
 MATCH_CONDITION (p.made_at >= f.published_at)  -- latest one out by then
 ```
 
-<img src={img12} alt="ASOF JOIN matching a 10:03 prediction to the features published at 10:00, not the ones from 10:05" />
+<LoopVideo src={img12} poster={img12Poster} alt="ASOF JOIN matching a 10:03 prediction to the features published at 10:00, not the ones from 10:05" />
 
 The 10:03 prediction gets `v1` from 10:00 and never `v2` from 10:05, which didn't exist yet (using it would be leakage), and the 10:07 prediction gets `v2` alone, where a plain `>=` join would return both versions and leave you to pick the latest yourself, which is exactly where the leakage bugs usually creep in. It's a preview: `spark.sql.join.asofJoin.enabled` is off by default (and internal, so it won't show up in `SET -v`), only `INNER` and `LEFT OUTER` are supported, and in streaming only stream-static works, with the stream on the left.
 
 `JSON_TABLE` ([SPARK-58366](https://issues.apache.org/jira/browse/SPARK-58366)) is the SQL-standard table function for expanding a JSON array into typed rows. It also supports `FOR ORDINALITY` and `EXISTS` columns:
 
-<img src={img13} alt="JSON_TABLE expanding one order's items array into typed rows with an ordinal and an EXISTS column" />
+<LoopVideo src={img13} poster={img13Poster} alt="JSON_TABLE expanding one order's items array into typed rows with an ordinal and an EXISTS column" />
 
 And VARIANT values can finally be edited in place with `variant_set`, `variant_insert`, `variant_delete`, `variant_array_append` and `variant_strip_nulls` (plus `try_` versions), instead of being parsed into a struct and serialized back:
 
-<img src={img14} alt="variant_set, variant_delete, variant_array_append and variant_strip_nulls applied to one profile" />
+<LoopVideo src={img14} poster={img14Poster} alt="variant_set, variant_delete, variant_array_append and variant_strip_nulls applied to one profile" />
 
 Nanosecond timestamps ([SPARK-56876](https://issues.apache.org/jira/browse/SPARK-56876)) add `TIMESTAMP_NTZ(p)` and `TIMESTAMP_LTZ(p)` for precisions 7 to 9, with `unix_nanos`, `timestamp_nanos`, `current_timestamp(p)`, datetime functions, interval arithmetic, and Parquet, ORC, JSON, CSV, Avro, JDBC, Arrow and Connect support. Spark's `TIMESTAMP` has been microseconds since forever, which means two market events a nanosecond apart (or two rows from a Parquet file written by something that does use nanoseconds) silently became the same instant:
 
-<img src={img15} alt="Two trades one nanosecond apart: identical at microsecond precision, distinct at TIMESTAMP_NTZ(9)" />
+<LoopVideo src={img15} poster={img15Poster} alt="Two trades one nanosecond apart: identical at microsecond precision, distinct at TIMESTAMP_NTZ(9)" />
 
 Nanosecond timestamps remain a preview behind `spark.sql.timestampNanosTypes.enabled`, and the Databricks release post warns that they may change incompatibly. Typed literals such as `TIMESTAMP_NTZ(9) '...'` do not parse yet, so values must be cast from strings. I would not use the type for production work yet: while building this demo, I found a query that returns an incorrect count when a nanosecond column appears beside other `DISTINCT` aggregates in the same `SELECT`; I am reducing the reproduction before filing it. The `TIME` type also gained nanosecond precision and broader connector support, but remains disabled behind an internal flag.
 
 Other SQL additions include ANSI `UNNEST` in `FROM`, with `WITH ORDINALITY`; `counter_diff`, a window function that converts a running counter such as requests served or bytes sent into per-interval deltas and returns NULL after a reset; and `jaro_winkler_similarity` for fuzzy name matching:
 
-<img src={img16} alt="UNNEST with ORDINALITY, counter_diff turning a running counter into deltas with a reset as NULL, and jaro_winkler_similarity" />
+<LoopVideo src={img16} poster={img16Poster} alt="UNNEST with ORDINALITY, counter_diff turning a running counter into deltas with a reset as NULL, and jaro_winkler_similarity" />
 
 Also new and not filmed: `@`-syntax time travel on table names (`t@v3`, or `t@20261105093000000` in the fixed 17-digit `yyyyMMddHHmmssSSS` form), `COMMENT ON COLUMN`, dynamic table options on `UPDATE`, `MERGE` and `DELETE`, `AS JSON` output for `SHOW TABLES` and `SHOW PARTITIONS`, `collect_union`, `to_base32`/`from_base32`, and a `BIN BY` relation operator behind a flag.
 
@@ -294,7 +311,7 @@ Also new and not filmed: `@`-syntax time travel on table names (`t@v3`, or `t@20
 
 The archive reader may be the feature I use most. With `spark.sql.files.archive.reader.enabled=true`, file sources read entries inside tar, zip and 7z archives as separate files, including during schema inference; `archivePathFilter` selects the entries to read. This removes the usual step of unpacking a vendor's nightly archive into a temporary directory:
 
-<img src={img17} alt="CSV files read straight out of a tar, with archivePathFilter skipping the README inside" />
+<LoopVideo src={img17} poster={img17Poster} alt="CSV files read straight out of a tar, with archivePathFilter skipping the README inside" />
 
 ## Other changes in Spark 4.3
 

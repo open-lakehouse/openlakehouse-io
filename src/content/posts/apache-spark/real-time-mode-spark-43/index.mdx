@@ -10,12 +10,18 @@ originalUrl: "https://systemsnull.net/posts/data-engineering-ai/real-time-mode-s
 originalPublisher: "systems/null"
 ---
 
-import img0 from "./real-time-mode-spark-43-basics.gif";
-import img1 from "./real-time-mode-spark-43-trigger.gif";
-import img2 from "./real-time-mode-spark-43-stateful.gif";
-import img3 from "./real-time-mode-spark-43-processor.gif";
-import img4 from "./real-time-mode-spark-43-grade.gif";
-import img5 from "./real-time-mode-spark-43-live.gif";
+import img0 from "./real-time-mode-spark-43-basics.mp4";
+import img0Poster from "./real-time-mode-spark-43-basics-poster.webp";
+import img1 from "./real-time-mode-spark-43-trigger.mp4";
+import img1Poster from "./real-time-mode-spark-43-trigger-poster.webp";
+import img2 from "./real-time-mode-spark-43-stateful.mp4";
+import img2Poster from "./real-time-mode-spark-43-stateful-poster.webp";
+import img3 from "./real-time-mode-spark-43-processor.mp4";
+import img3Poster from "./real-time-mode-spark-43-processor-poster.webp";
+import img4 from "./real-time-mode-spark-43-grade.mp4";
+import img4Poster from "./real-time-mode-spark-43-grade-poster.webp";
+import img5 from "./real-time-mode-spark-43-live.mp4";
+import img5Poster from "./real-time-mode-spark-43-live-poster.webp";
 
 *Originally published on [systems/null](https://systemsnull.net/posts/data-engineering-ai/real-time-mode-spark-43).*
 
@@ -105,7 +111,7 @@ Batch: 1
 |u0196  |13184  |cart  |2026-11-04 21:22:39.616|
 ```
 
-<img src={img0} alt="real-time-mode-spark-43-basics" />
+<LoopVideo src={img0} poster={img0Poster} alt="real-time-mode-spark-43-basics" />
 
 The cost of the micro-batch model is in how it works: every batch pays for planning, task scheduling and a commit, and every record waits for the batch it lands in. That fixed work puts a practical floor under latency, which [the Spark 4.3 Real-time Mode docs](https://spark.apache.org/docs/4.3.0/streaming/real-time-mode.html) put at roughly 100 ms.
 
@@ -145,7 +151,7 @@ I measured end-to-end latency the strict way: the output topics are created with
 
 The micro-batch numbers are the floor the docs talk about: even with no trigger interval at all, a record waits for the batch it lands in to be planned, scheduled, run and committed. The Real-time numbers are a single machine on localhost at a modest rate, and both timestamps have millisecond resolution, so a median of 0 ms means only that at least half the records arrived within the same measured millisecond; it does not establish zero or sub-millisecond latency. The point is the shape: a record's latency is now dominated by its own path through the query rather than the scheduling and completion of its batch.
 
-<img src={img1} alt="real-time-mode-spark-43-trigger" />
+<LoopVideo src={img1} poster={img1Poster} alt="real-time-mode-spark-43-trigger" />
 
 The execution model comes with a fairly strict set of requirements:
 
@@ -205,7 +211,7 @@ Because the output mode is `update`, each window's row is emitted every time it 
 | Real-time Mode | 7,979 | 50 ms | 77 ms | 99 ms |
 | Real-time Mode, shuffle flush wait 1 ms | 7,979 | 2 ms | 3 ms | 41 ms |
 
-<img src={img2} alt="real-time-mode-spark-43-stateful" />
+<LoopVideo src={img2} poster={img2Poster} alt="real-time-mode-spark-43-stateful" />
 
 The row counts are the update semantics made visible: micro-batch emits one row per window and aisle per batch, with everything that arrived during the batch folded in, while Real-time Mode emits an updated count per click, which is roughly the input rate. If you're feeding a dashboard that's a lot of rows; if you're feeding something that acts on each change, it's the point.
 
@@ -261,7 +267,7 @@ override def handleInputRows(user: String, rows: Iterator[Click], timers: TimerV
 }
 ```
 
-<img src={img3} alt="real-time-mode-spark-43-processor" />
+<LoopVideo src={img3} poster={img3Poster} alt="real-time-mode-spark-43-processor" />
 
 The loop over `rows` matters more than it looks. In micro-batch, `handleInputRows` gets all of a key's rows for the batch in one call; in Real-time Mode it's called once per row, with a one-row iterator. A processor that only looks at the first row, or that emits once per call assuming it has seen the whole batch, will behave differently in the two modes, so the docs' advice (write it to be correct either way) is the thing to follow. The job itself is the usual Dataset pipeline, ending in the Real-time trigger:
 
@@ -304,11 +310,11 @@ The generator writes each shopper's hidden favourite aisles to a file Spark neve
 | 10 to 19 | 9,905 | 82% | 12% |
 | 20+ | 11,095 | 84% | 12% |
 
-<img src={img4} alt="real-time-mode-spark-43-grade" />
+<LoopVideo src={img4} poster={img4Poster} alt="real-time-mode-spark-43-grade" />
 
 One click is already most of the way there, which says a single book's nearest neighbours in embedding space mostly share its aisle (its subject headings do a lot of the work); the gain after that is the taste vector averaging out the 20% of clicks that land anywhere. Watching one shopper live (`bin/watch.py`) shows the less flattering side of a decayed sum: a shopper whose favourites were Philosophy and Travel Writing added one detective novel to their cart, and because a cart add weighs three views, their next rounds of picks were almost all detective stories, even after two more Philosophy views. That's a weighting decision, not an engine one, but it's the kind of thing you only see when the picks update on every click.
 
-<img src={img5} alt="real-time-mode-spark-43-live" />
+<LoopVideo src={img5} poster={img5Poster} alt="real-time-mode-spark-43-live" />
 
 | Step 4, recommender | p50 | p90 | p99 |
 |---|---|---|---|
