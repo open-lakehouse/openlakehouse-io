@@ -24,6 +24,8 @@ import IndustryPage from "./pages/refarch/IndustryPage";
 import AgenticLakehouse from "./pages/guides/AgenticLakehouse";
 import AgenticDataEngineering from "./pages/guides/AgenticDataEngineering";
 import SparkMasterclass from "./pages/projects/SparkMasterclass";
+import LakehouseMasterclass from "./pages/projects/LakehouseMasterclass";
+import Glossary from "./pages/Glossary";
 import { SparkMatrix, SparkMatrixFaq, SparkMatrixMethod, SparkMatrixTable } from "./lazyPages";
 import NotFound from "./pages/NotFound";
 
@@ -42,6 +44,7 @@ export const AppRoutes = () => (
       <Route path="/open-source-data-engineering" element={<OpenSourceDataEngineering />} />
       <Route path="/agentic-lakehouse" element={<AgenticLakehouse />} />
       <Route path="/agentic-data-engineering" element={<AgenticDataEngineering />} />
+      <Route path="/lakehouse-masterclass" element={<LakehouseMasterclass />} />
       <Route path="/spark-masterclass" element={<SparkMasterclass />} />
       <Route path="/spark-matrix" element={<SparkMatrix />} />
       <Route path="/spark-matrix/table" element={<SparkMatrixTable />} />
@@ -53,6 +56,7 @@ export const AppRoutes = () => (
       <Route path="/technologies/delta-lake" element={<DeltaLakePillar />} />
       <Route path="/technologies/:slug" element={<TechnologyCategory />} />
       <Route path="/learn" element={<Learn />} />
+      <Route path="/glossary" element={<Glossary />} />
       <Route path="/learn/getting-started" element={<GettingStarted />} />
       <Route path="/learn/:category" element={<LearnCategory />} />
       <Route path="/learn/:category/:slug" element={<LearnPost />} />
@@ -77,6 +81,7 @@ export const prerenderRoutes = (): string[] => {
     "/open-source-data-engineering",
     "/agentic-lakehouse",
     "/agentic-data-engineering",
+    "/lakehouse-masterclass",
     "/spark-masterclass",
     "/spark-matrix",
     "/spark-matrix/table",
@@ -84,6 +89,7 @@ export const prerenderRoutes = (): string[] => {
     "/spark-matrix/faq",
     "/learn",
     "/learn/getting-started",
+    "/glossary",
     "/community",
     "/blog",
     "/authors",
