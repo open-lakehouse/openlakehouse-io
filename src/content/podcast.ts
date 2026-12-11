@@ -53,7 +53,14 @@ export const youtubeFor = (e: Episode) => youtube[e.slug];
  * It is the main body of the episode page. Titles come from writeups.json
  * (written by scripts/fetch-podcast.ts) so list pages don't bundle the MDX.
  */
-export type WriteupMeta = { title: string; excerpt?: string; authors: string[]; tags: string[] };
+export type WriteupMeta = {
+  title: string;
+  excerpt?: string;
+  authors: string[];
+  tags: string[];
+  /** The write-up's H2 sections; `id` is the heading's anchor on the episode page. */
+  chapters: { id: string; title: string }[];
+};
 const writeupMeta = writeupsJson as Record<string, WriteupMeta>;
 export const writeupFor = (e: Episode): WriteupMeta | undefined => writeupMeta[e.slug];
 

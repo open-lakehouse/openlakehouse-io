@@ -1,6 +1,7 @@
 import { ExternalLink, Mic } from "lucide-react";
 import { Link } from "react-router-dom";
 import { getAuthor } from "@/content/content";
+import { SpotifyEmbed } from "@/components/podcast/SpotifyEmbed";
 
 import { SHOW, episodes, episodePath, episodeTitle } from "@/content/podcast";
 
@@ -84,15 +85,13 @@ export const PodcastSection = () => (
         </div>
       </div>
 
-      {/* Spotify's show player renders at a fixed 352px; a taller iframe only adds blank space.
-          The faint panel marks the slot while the player loads or if it's blocked. */}
-      <iframe
-        src={EMBED_URL}
+      {/* Click-to-load: the Spotify player is only requested on click. */}
+      <SpotifyEmbed
         title={`${SHOW_TITLE} on Spotify`}
-        loading="lazy"
-        allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-        allowFullScreen
-        className="h-[352px] w-full rounded-2xl border-0 bg-white/5 shadow-card ring-1 ring-white/10"
+        embedUrl={EMBED_URL}
+        openUrl={SHOW_URL}
+        art={latest?.image}
+        subtitle="Weekly open source data engineering news"
       />
     </div>
   </section>

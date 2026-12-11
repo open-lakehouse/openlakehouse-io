@@ -12,6 +12,40 @@
       "agentic-ai-foundation",
       "llm-d",
       "kubernetes"
+    ],
+    "chapters": [
+      {
+        "id": "the-week-at-a-glance",
+        "title": "The week at a glance"
+      },
+      {
+        "id": "le-chonk-and-how-much-of-it-is-actually-open",
+        "title": "Le Chonk, and how much of it is actually open"
+      },
+      {
+        "id": "glm-53-and-the-rule-it-didnt-keep",
+        "title": "GLM-5.3 and the rule it didn't keep"
+      },
+      {
+        "id": "standards-sandboxes-and-the-agentic-ai-foundation",
+        "title": "Standards, sandboxes and the Agentic AI Foundation"
+      },
+      {
+        "id": "llm-d-is-load-balancing-im-allowed-to-say-it",
+        "title": "llm-d is load balancing (I'm allowed to say it)"
+      },
+      {
+        "id": "harnesses-all-the-way-down",
+        "title": "Harnesses all the way down"
+      },
+      {
+        "id": "everything-else-we-covered",
+        "title": "Everything else we covered"
+      },
+      {
+        "id": "back-to-picard",
+        "title": "Back to Picard"
+      }
     ]
   },
   "apache-spark-4-3-parquet-finite-vector-datafusion-comet-1-2-nvidias": {
@@ -28,6 +62,40 @@
       "datafusion",
       "airflow",
       "lakekeeper"
+    ],
+    "chapters": [
+      {
+        "id": "the-week-at-a-glance",
+        "title": "The week at a glance"
+      },
+      {
+        "id": "parquets-vector-type-finitely",
+        "title": "Parquet's vector type, finitely"
+      },
+      {
+        "id": "spark-43-and-whats-now-on-by-default",
+        "title": "Spark 4.3, and what's now on by default"
+      },
+      {
+        "id": "the-catalogs-learn-to-say-no",
+        "title": "The catalogs learn to say no"
+      },
+      {
+        "id": "iceberg-v4-and-the-rust-side-of-the-table",
+        "title": "Iceberg v4, and the Rust side of the table"
+      },
+      {
+        "id": "two-accelerators-under-one-spark",
+        "title": "Two accelerators under one Spark"
+      },
+      {
+        "id": "airflow-34-kafkas-jwt-and-flink-on-ray",
+        "title": "Airflow 3.4, Kafka's JWT, and Flink on Ray"
+      },
+      {
+        "id": "update-hygiene-while-the-agents-work-through-the-holidays",
+        "title": "Update hygiene, while the agents work through the holidays"
+      }
     ]
   },
   "datafusion-ballista-55-0-unity-catalog-native-iceberg-support-parquet": {
@@ -44,6 +112,36 @@
       "unity-catalog",
       "delta-lake",
       "arrow"
+    ],
+    "chapters": [
+      {
+        "id": "the-week-at-a-glance",
+        "title": "The week at a glance"
+      },
+      {
+        "id": "comet-and-ballista-or-andy-groves-week",
+        "title": "Comet and Ballista, or Andy Grove's week"
+      },
+      {
+        "id": "unity-catalog-07-delta-441-and-the-catalog-as-bouncer",
+        "title": "Unity Catalog 0.7, Delta 4.4.1, and the catalog as bouncer"
+      },
+      {
+        "id": "parquets-vector-type-and-a-decimal-i-have-no-opinions-on",
+        "title": "Parquet's vector type, and a decimal I have no opinions on"
+      },
+      {
+        "id": "mlflow-317-and-omnigent-017-put-rules-around-agents",
+        "title": "MLflow 3.17 and Omnigent 0.17 put rules around agents"
+      },
+      {
+        "id": "everything-else-we-covered",
+        "title": "Everything else we covered"
+      },
+      {
+        "id": "the-release-candidate-did-its-job",
+        "title": "The release candidate did its job"
+      }
     ]
   },
   "duckdb-2-0-external-lookup-joins-arrow-database-connectivity": {
@@ -60,6 +158,44 @@
       "arrow",
       "datafusion",
       "airflow"
+    ],
+    "chapters": [
+      {
+        "id": "the-week-at-a-glance",
+        "title": "The week at a glance"
+      },
+      {
+        "id": "duckdb-20-in-which-a-duck-learns-to-listen-on-a-port",
+        "title": "DuckDB 2.0, in which a duck learns to listen on a port"
+      },
+      {
+        "id": "catalogs-or-the-business-of-saying-no-correctly",
+        "title": "Catalogs, or the business of saying no correctly"
+      },
+      {
+        "id": "iceberg-v4-keeps-deciding-what-a-file-is",
+        "title": "Iceberg v4 keeps deciding what a file is"
+      },
+      {
+        "id": "arrow-trusted-a-url-it-found-in-a-file",
+        "title": "Arrow trusted a URL it found in a file"
+      },
+      {
+        "id": "datafusions-family-moves-house",
+        "title": "DataFusion's family moves house"
+      },
+      {
+        "id": "spark-wants-arrow-at-the-door-and-lookups-on-demand",
+        "title": "Spark wants Arrow at the door, and lookups on demand"
+      },
+      {
+        "id": "webhooks-and-two-agent-tools",
+        "title": "Webhooks, and two agent tools"
+      },
+      {
+        "id": "shout-outs-and-the-swamp",
+        "title": "Shout-outs, and the swamp"
+      }
     ]
   },
   "filetypes-language-agnostic-udfs-parquet-versioning-and-iceberg": {
@@ -76,6 +212,32 @@
       "datafusion",
       "lakekeeper",
       "unity-catalog"
+    ],
+    "chapters": [
+      {
+        "id": "the-week-at-a-glance",
+        "title": "The week at a glance"
+      },
+      {
+        "id": "parquet-learns-to-say-which-version-it-is",
+        "title": "Parquet learns to say which version it is"
+      },
+      {
+        "id": "spark-gets-a-file-type-and-a-udf-protocol",
+        "title": "Spark gets a FILE type and a UDF protocol"
+      },
+      {
+        "id": "iceberg-112-and-the-other-half-of-the-week",
+        "title": "Iceberg 1.12 and the other half of the week"
+      },
+      {
+        "id": "catalogs-and-releases",
+        "title": "Catalogs and releases"
+      },
+      {
+        "id": "so-about-the-types",
+        "title": "So, about the types"
+      }
     ]
   },
   "graphframes-joins-spark-iceberg-view-spec-updates-parquet-serialized": {
@@ -92,6 +254,32 @@
       "arrow",
       "datafusion",
       "airflow"
+    ],
+    "chapters": [
+      {
+        "id": "the-week-at-a-glance",
+        "title": "The week at a glance"
+      },
+      {
+        "id": "spark-graphframes-is-back-and-real-time-mode-goes-after-batch",
+        "title": "Spark: GraphFrames is back, and real-time mode goes after batch"
+      },
+      {
+        "id": "specs-everywhere-iceberg-views-parquet-types-and-arrows-file-type",
+        "title": "Specs everywhere: Iceberg views, Parquet types and Arrow's FILE type"
+      },
+      {
+        "id": "datafusion-adopts-datafusion-distributed",
+        "title": "DataFusion adopts datafusion-distributed"
+      },
+      {
+        "id": "everything-else-we-covered",
+        "title": "Everything else we covered"
+      },
+      {
+        "id": "be-nice-on-the-dev-list-its-permanent",
+        "title": "Be nice on the dev list, it's permanent"
+      }
     ]
   },
   "iceberg-1-12-oidc-credentials-spark-connect-gateway-arrow-json-schemas": {
@@ -107,6 +295,32 @@
       "delta-lake",
       "arrow",
       "governance"
+    ],
+    "chapters": [
+      {
+        "id": "the-week-at-a-glance",
+        "title": "The week at a glance"
+      },
+      {
+        "id": "delta-rs-10-and-the-stack-it-had-to-wait-for",
+        "title": "delta-rs 1.0, and the stack it had to wait for"
+      },
+      {
+        "id": "iceberg-112-the-house-is-framed-and-variant-got-fast",
+        "title": "Iceberg 1.12: the house is framed, and variant got fast"
+      },
+      {
+        "id": "spark-security-who-enforces-the-policy-and-who-holds-the-token",
+        "title": "Spark security: who enforces the policy, and who holds the token"
+      },
+      {
+        "id": "arrow-schemas-you-can-read-without-arrow",
+        "title": "Arrow schemas you can read without Arrow"
+      },
+      {
+        "id": "the-release-managers-keep-the-clocks-in-phase",
+        "title": "The release managers keep the clocks in phase"
+      }
     ]
   },
   "nanosecond-timestamp-precision-iceberg-datafusion-spark-connect-rust": {
@@ -123,6 +337,40 @@
       "spark",
       "lance",
       "polars"
+    ],
+    "chapters": [
+      {
+        "id": "the-week-at-a-glance",
+        "title": "The week at a glance"
+      },
+      {
+        "id": "parquet-214-and-the-96-bits-it-took-to-get-to-nanoseconds",
+        "title": "Parquet 2.14, and the 96 bits it took to get to nanoseconds"
+      },
+      {
+        "id": "files-vectors-and-credentials-spark-catches-up-to-its-formats",
+        "title": "Files, vectors and credentials: Spark catches up to its formats"
+      },
+      {
+        "id": "who-maintains-the-glue-iceberg-datafusion-moves-house",
+        "title": "Who maintains the glue: iceberg-datafusion moves house"
+      },
+      {
+        "id": "the-rust-shelf-fills-up",
+        "title": "The Rust shelf fills up"
+      },
+      {
+        "id": "governance-which-we-promised-to-make-exciting",
+        "title": "Governance, which we promised to make exciting"
+      },
+      {
+        "id": "and-then-we-talked-about-agents",
+        "title": "And then we talked about agents"
+      },
+      {
+        "id": "still-untitled",
+        "title": "Still untitled"
+      }
     ]
   },
   "unity-catalog-0-7-paimon-2-1-hudi-1-1-2-arrow-26-0-and-new-asf-top": {
@@ -139,6 +387,40 @@
       "hudi",
       "arrow",
       "kafka"
+    ],
+    "chapters": [
+      {
+        "id": "the-week-at-a-glance",
+        "title": "The week at a glance"
+      },
+      {
+        "id": "unity-catalog-07-iceberg-tables-plus-the-boring-parts-that-make-a-catalog-runnable",
+        "title": "Unity Catalog 0.7 (Iceberg tables, plus the boring parts that make a catalog runnable)"
+      },
+      {
+        "id": "paimon-21-and-a-table-format-that-would-rather-refuse-than-mislead",
+        "title": "Paimon 2.1, and a table format that would rather refuse than mislead"
+      },
+      {
+        "id": "the-patch-releases-hudi-kafka-and-the-end-of-arrow-26",
+        "title": "The patch releases (Hudi, Kafka, and the end of Arrow 26)"
+      },
+      {
+        "id": "the-agent-tooling-corner-mlflow-and-omnigent",
+        "title": "The agent tooling corner: MLflow and Omnigent"
+      },
+      {
+        "id": "who-reviews-all-of-this-and-who-pays-for-the-ci",
+        "title": "Who reviews all of this, and who pays for the CI"
+      },
+      {
+        "id": "three-new-top-level-projects-by-two-different-routes",
+        "title": "Three new top-level projects, by two different routes"
+      },
+      {
+        "id": "start-with-a-typo",
+        "title": "Start with a typo"
+      }
     ]
   },
   "xml-functions-polars-2-0-delta-rs-and-agent-thrashing-policies": {
@@ -155,6 +437,40 @@
       "delta-rs",
       "arrow",
       "parquet"
+    ],
+    "chapters": [
+      {
+        "id": "the-week-at-a-glance",
+        "title": "The week at a glance"
+      },
+      {
+        "id": "iceberg-112-and-the-end-of-new-equality-deletes",
+        "title": "Iceberg 1.12, and the end of new equality deletes"
+      },
+      {
+        "id": "polaris-does-the-housekeeping",
+        "title": "Polaris does the housekeeping"
+      },
+      {
+        "id": "flink-cleans-house-and-xml-comes-back-as-a-variant",
+        "title": "Flink cleans house, and XML comes back as a variant"
+      },
+      {
+        "id": "polars-20-and-delta-rs-ship-the-breaking-changes",
+        "title": "Polars 2.0 and delta-rs ship the breaking changes"
+      },
+      {
+        "id": "parquets-fastlanes-thread-and-arrows-intel-macs",
+        "title": "Parquet's FastLanes thread and Arrow's Intel Macs"
+      },
+      {
+        "id": "agents-sandboxes-and-thrash-detection",
+        "title": "Agents, sandboxes and thrash detection"
+      },
+      {
+        "id": "come-fact-check-us",
+        "title": "Come fact-check us"
+      }
     ]
   }
 }
