@@ -1,8 +1,8 @@
-import { useRef } from "react";
+import { forwardRef, useRef, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { SiteNavGroup } from "./site-nav";
+import type { SiteNavGroup, SiteNavLink } from "./site-nav";
 
 type SiteNavDropdownProps = {
   group: SiteNavGroup;
@@ -15,6 +15,30 @@ type SiteNavDropdownProps = {
 
 const panelId = (group: SiteNavGroup, mobile: boolean) => `${mobile ? "mobile" : "desktop"}-${group.id}`;
 
+/** Consecutive links that share a section, in nav order; links without one form a single unnamed section. */
+const sectionsOf = (links: SiteNavLink[]) =>
+  links.reduce<{ title?: string; links: SiteNavLink[] }[]>((sections, link) => {
+    const last = sections[sections.length - 1];
+    if (last && last.title === link.section) last.links.push(link);
+    else sections.push({ title: link.section, links: [link] });
+    return sections;
+  }, []);
+
+type NavDropdownLinkProps = { link: SiteNavLink; className: string; onClick: () => void; children: ReactNode };
+
+const NavDropdownLink = forwardRef<HTMLAnchorElement, NavDropdownLinkProps>(({ link, className, onClick, children }, ref) =>
+  link.external ? (
+    <a ref={ref} href={link.href} target="_blank" rel="noopener noreferrer" onClick={onClick} className={className}>
+      {children}
+    </a>
+  ) : (
+    <Link ref={ref} to={link.href} onClick={onClick} className={className}>
+      {children}
+    </Link>
+  ),
+);
+NavDropdownLink.displayName = "NavDropdownLink";
+
 /**
  * A nav group: its label links to the group's page, and a separate chevron
  * button discloses the group's links. On desktop every group opens the same
@@ -25,6 +49,7 @@ export const SiteNavDropdown = ({ group, open, mobile = false, onOpen, onClose, 
   const toggleRef = useRef<HTMLButtonElement>(null);
   const firstLinkRef = useRef<HTMLAnchorElement>(null);
   const id = panelId(group, mobile);
+  const sections = sectionsOf(group.links);
   const navigate = () => {
     onClose();
     onNavigate?.();
@@ -32,7 +57,8 @@ export const SiteNavDropdown = ({ group, open, mobile = false, onOpen, onClose, 
 
   return (
     <div
-      className={mobile ? undefined : "relative flex h-full items-center"}
+      // Multi-column panels position against the whole bar (see SiteHeader) so they fit on narrow desktops.
+      className={mobile ? undefined : cn("flex h-full items-center", sections.length > 1 ? "static" : "relative")}
       onMouseEnter={mobile ? undefined : onOpen}
       onMouseLeave={mobile ? undefined : (event) => {
         // A menu opened by click or keyboard stays open until focus leaves it.
@@ -92,41 +118,59 @@ export const SiteNavDropdown = ({ group, open, mobile = false, onOpen, onClose, 
             open ? "grid-rows-[1fr] visible opacity-100" : "grid-rows-[0fr] invisible opacity-0",
           )
           : cn(
-            "absolute left-1/2 top-full z-50 w-80 -translate-x-1/2 pt-2 transition-[opacity,visibility] duration-200",
+            "absolute top-full z-50 pt-2 transition-[opacity,visibility] duration-200",
+            sections.length > 1 ? "right-0 w-max" : "left-1/2 w-80 -translate-x-1/2",
             open ? "visible opacity-100" : "invisible opacity-0 pointer-events-none",
           )}
       >
-        <div className={mobile ? "min-h-0 overflow-hidden" : undefined}>
-          <ul
-            className={mobile
-              ? "pl-3 pr-1 pb-2 space-y-1"
-              : "rounded-xl border border-border bg-popover p-2 shadow-2xl"}
-          >
-            {group.links.map((link, index) => (
-              <li key={link.href}>
-                <Link
-                  ref={index === 0 ? firstLinkRef : undefined}
-                  to={link.href}
-                  onClick={navigate}
+        <div
+          className={mobile
+            ? "min-h-0 overflow-hidden"
+            : cn(sections.length > 1 && "flex gap-2 rounded-xl border border-border bg-popover p-2 shadow-2xl")}
+        >
+          {sections.map((section) => (
+            <div key={section.title ?? "links"} className={!mobile && sections.length > 1 ? "w-56" : undefined}>
+              {section.title && (
+                <p
                   className={mobile
-                    ? "flex items-center gap-2 px-3 py-2 text-sm font-semibold text-foreground/90 hover:text-foreground hover:bg-accent/40 rounded-md"
-                    : "block rounded-lg px-3 py-2.5 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"}
+                    ? "px-7 pt-2 pb-1 text-xs font-medium uppercase tracking-widest text-muted-foreground"
+                    : "px-3 pt-2 pb-1 text-xs font-medium uppercase tracking-widest text-muted-foreground"}
                 >
-                  {mobile ? (
-                    <>
-                      <link.icon aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />
-                      {link.title}
-                    </>
-                  ) : (
-                    <>
-                      <span className="text-sm font-semibold text-foreground">{link.title}</span>
-                      <span className="mt-0.5 block text-xs text-muted-foreground">{link.description}</span>
-                    </>
-                  )}
-                </Link>
-              </li>
-            ))}
-          </ul>
+                  {section.title}
+                </p>
+              )}
+              <ul
+                className={mobile
+                  ? "pl-3 pr-1 pb-2 space-y-1"
+                  : sections.length > 1 ? undefined : "rounded-xl border border-border bg-popover p-2 shadow-2xl"}
+              >
+                {section.links.map((link) => (
+                  <li key={link.href}>
+                    <NavDropdownLink
+                      ref={link === group.links[0] ? firstLinkRef : undefined}
+                      link={link}
+                      onClick={navigate}
+                      className={mobile
+                        ? "flex items-center gap-2 px-3 py-2 text-sm font-semibold text-foreground/90 hover:text-foreground hover:bg-accent/40 rounded-md"
+                        : "block rounded-lg px-3 py-2.5 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"}
+                    >
+                      {mobile ? (
+                        <>
+                          <link.icon aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />
+                          {link.title}
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-sm font-semibold text-foreground">{link.title}</span>
+                          <span className="mt-0.5 block text-xs text-muted-foreground">{link.description}</span>
+                        </>
+                      )}
+                    </NavDropdownLink>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </div>
       </div>
     </div>
