@@ -2,7 +2,16 @@ import { Link } from "react-router-dom";
 import { ArrowRight, BookOpen, Github } from "lucide-react";
 import { ArrowLink } from "@/components/site/ArrowLink";
 import { SectionHeader } from "@/components/site/SectionHeader";
-import { LAKEHOUSE_MASTERCLASS as LAKEHOUSE } from "@/content/lakehouse-masterclass";
+import {
+  BANNER_SRC as LAKEHOUSE_BANNER_SRC,
+  CARD_DESCRIPTION as LAKEHOUSE_CARD_DESCRIPTION,
+  CHAPTER_COUNT as LAKEHOUSE_CHAPTER_COUNT,
+  COURSE_URL as LAKEHOUSE_COURSE_URL,
+  REPO_URL as LAKEHOUSE_REPO_URL,
+  STACK as LAKEHOUSE_STACK,
+  SUBTITLE as LAKEHOUSE_SUBTITLE,
+  TITLE as LAKEHOUSE_TITLE,
+} from "@/content/lakehouse-masterclass";
 import {
   BOOK_URL as SPARK_BOOK_URL,
   PARTS as SPARK_PARTS,
@@ -38,30 +47,30 @@ export const HomeMasterclasses = () => (
     <div className="grid gap-6 lg:grid-cols-2">
       <article className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card">
         <img
-          src={LAKEHOUSE.bannerSrc}
+          src={LAKEHOUSE_BANNER_SRC}
           alt="Pixel-art Lakehouse Academy by a lake, with study centers for Apache Iceberg, Unity Catalog, Spark and Airflow"
           loading="lazy"
           className="aspect-[1024/434] w-full object-cover"
         />
         <div className="flex flex-1 flex-col p-6">
           <p className="text-xs font-semibold uppercase tracking-widest text-primary">
-            {LAKEHOUSE.chapterCount} chapters · runs on one machine
+            {LAKEHOUSE_CHAPTER_COUNT} chapters · runs on one machine
           </p>
-          <h3 className="mt-2 text-2xl font-semibold tracking-tight">{LAKEHOUSE.title}</h3>
-          <p className="text-sm font-medium text-muted-foreground">{LAKEHOUSE.subtitle}</p>
-          <p className="mt-3 leading-relaxed text-muted-foreground">{LAKEHOUSE.description}</p>
+          <h3 className="mt-2 text-2xl font-semibold tracking-tight">{LAKEHOUSE_TITLE}</h3>
+          <p className="text-sm font-medium text-muted-foreground">{LAKEHOUSE_SUBTITLE}</p>
+          <p className="mt-3 leading-relaxed text-muted-foreground">{LAKEHOUSE_CARD_DESCRIPTION}</p>
           <ul className="mt-4 flex flex-wrap gap-2">
-            {LAKEHOUSE.stack.map((tool) => (
+            {LAKEHOUSE_STACK.map((tool) => (
               <li key={tool} className={chipClass}>
                 {tool}
               </li>
             ))}
           </ul>
           <div className="mt-auto flex flex-wrap gap-3 pt-6">
-            <a href={LAKEHOUSE.courseUrl} target="_blank" rel="noopener noreferrer" className={primaryButtonClass}>
+            <a href={LAKEHOUSE_COURSE_URL} target="_blank" rel="noopener noreferrer" className={primaryButtonClass}>
               Start the course <ArrowRight aria-hidden="true" className="h-4 w-4" />
             </a>
-            <a href={LAKEHOUSE.repoUrl} target="_blank" rel="noopener noreferrer" className={secondaryButtonClass}>
+            <a href={LAKEHOUSE_REPO_URL} target="_blank" rel="noopener noreferrer" className={secondaryButtonClass}>
               <Github aria-hidden="true" className="h-4 w-4" /> GitHub
             </a>
           </div>

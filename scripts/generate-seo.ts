@@ -21,6 +21,7 @@ import {
   TITLE as GUIDE_TITLE,
 } from "../src/content/open-source-data-engineering";
 import { GUIDES, guideMarkdown } from "../src/content/agentic";
+import * as lakehouseMasterclass from "../src/content/lakehouse-masterclass";
 import * as masterclass from "../src/content/spark-masterclass";
 import * as matrix from "../src/content/spark-matrix";
 import {
@@ -112,6 +113,7 @@ const staticEntries: SitemapEntry[] = [
   { path: "/open-source-data-engineering", changefreq: "monthly", priority: "0.9" },
   { path: "/agentic-lakehouse", changefreq: "monthly", priority: "0.9" },
   { path: "/agentic-data-engineering", changefreq: "monthly", priority: "0.9" },
+  { path: lakehouseMasterclass.SLUG, changefreq: "monthly", priority: "0.8" },
   { path: masterclass.SLUG, changefreq: "monthly", priority: "0.8" },
   { path: matrix.SLUG, changefreq: "monthly", priority: "0.8" },
   { path: "/reference-architectures", changefreq: "weekly", priority: "0.9" },
@@ -133,6 +135,7 @@ const NAV_DESCRIPTIONS: Record<string, string> = {
     "What an agentic lakehouse is: open tables, a catalog agents can read, MCP tools, declarative pipelines, policies and tracing.",
   "/agentic-data-engineering":
     "How AI agents write, test and run data pipelines while the platform enforces scope, dry runs and policies.",
+  [lakehouseMasterclass.SLUG]: lakehouseMasterclass.META_DESCRIPTION,
   [masterclass.SLUG]: masterclass.META_DESCRIPTION,
   [matrix.SLUG]: matrix.META_DESCRIPTION,
   "/reference-architectures":
@@ -614,6 +617,11 @@ function renderLlmsFull(): string {
   }
 
   // Open Lakehouse project pages (React routes): definition, contents, FAQ.
+  out.push("---", "", `# ${lakehouseMasterclass.TITLE}: ${lakehouseMasterclass.SUBTITLE}`, "", `URL: ${url(lakehouseMasterclass.SLUG)}`, `Course: ${lakehouseMasterclass.COURSE_URL}`, `Repository: ${lakehouseMasterclass.REPO_URL}`, "");
+  out.push(lakehouseMasterclass.DEFINITION, "", "## Chapters", "");
+  for (const c of lakehouseMasterclass.CHAPTERS) out.push(`${c.number}. [${c.title}](${lakehouseMasterclass.chapterUrl(c)})`);
+  out.push("");
+
   out.push("---", "", `# ${masterclass.TITLE}`, "", `URL: ${url(masterclass.SLUG)}`, `Book: ${masterclass.BOOK_URL}`, `Repository: ${masterclass.REPO_URL}`, "");
   out.push(masterclass.DEFINITION, "", "## Contents", "");
   for (const p of masterclass.PARTS) {

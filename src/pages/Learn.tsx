@@ -4,6 +4,12 @@ import { VideosCarousel } from "@/components/VideosCarousel";
 import { Link } from "react-router-dom";
 import { BookOpen, Play, Newspaper, Clock, ArrowRight } from "lucide-react";
 import { gettingStartedTopics } from "./learn/GettingStarted";
+import { LearningPaths } from "@/components/LearningPaths";
+import {
+  CARD_DESCRIPTION as LAKEHOUSE_DESCRIPTION,
+  SLUG as LAKEHOUSE_SLUG,
+  TITLE as LAKEHOUSE_TITLE,
+} from "@/content/lakehouse-masterclass";
 import { Seo } from "@/components/Seo";
 
 
@@ -29,12 +35,20 @@ const resources = [
   },
 ];
 
-const sparkProjects = [
+const masterclasses = [
+  {
+    title: LAKEHOUSE_TITLE,
+    desc: LAKEHOUSE_DESCRIPTION,
+    to: LAKEHOUSE_SLUG,
+  },
   {
     title: "Spark Masterclass",
     desc: "An open, runnable online book on Apache Spark 4.3, from how Spark runs your code to streaming, pipelines and internals. Every result comes with the code and output behind it.",
     to: "/spark-masterclass",
   },
+];
+
+const sparkProjects = [
   {
     title: "Spark Matrix",
     desc: "Apache Spark features compared across managed Spark platforms, with every cell traced to the Apache source or a vendor statement.",
@@ -64,6 +78,8 @@ const Learn = () => (
         </div>
       </section>
 
+
+      <LearningPaths />
 
       {/* Getting Started */}
       <section className="container pt-20 md:pt-24">
@@ -104,11 +120,34 @@ const Learn = () => (
         </div>
       </section>
 
-      {/* Open Lakehouse Spark projects */}
+      {/* Free masterclasses */}
+      <section className="container pt-20 md:pt-24">
+        <div className="max-w-2xl mb-8">
+          <p className="text-sm font-medium uppercase tracking-widest text-primary">Masterclasses</p>
+          <h2 className="mt-3 text-3xl md:text-5xl font-semibold tracking-tight">Learn by building it.</h2>
+        </div>
+        <div className="grid gap-5 md:grid-cols-2">
+          {masterclasses.map((p) => (
+            <Link
+              key={p.to}
+              to={p.to}
+              className="group rounded-2xl border border-border bg-card p-6 shadow-card hover:shadow-glow hover:-translate-y-0.5 transition-all flex flex-col"
+            >
+              <h3 className="text-lg font-semibold tracking-tight">{p.title}</h3>
+              <p className="mt-2 text-sm text-muted-foreground leading-relaxed">{p.desc}</p>
+              <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-primary group-hover:gap-2.5 transition-all">
+                Open <ArrowRight className="h-3.5 w-3.5" />
+              </span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      {/* Apache Spark */}
       <section className="container pt-20 md:pt-24">
         <div className="max-w-2xl mb-8">
           <p className="text-sm font-medium uppercase tracking-widest text-primary">Apache Spark</p>
-          <h2 className="mt-3 text-3xl md:text-5xl font-semibold tracking-tight">Go deep on Spark.</h2>
+          <h2 className="mt-3 text-3xl md:text-5xl font-semibold tracking-tight">Compare Spark platforms.</h2>
         </div>
         <div className="grid gap-5 md:grid-cols-2">
           {sparkProjects.map((p) => (
