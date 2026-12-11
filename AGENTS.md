@@ -26,8 +26,9 @@ related work:
 
 - [`docs/brand-guidelines.md`](docs/brand-guidelines.md) — the visual identity
   source of truth: color palette (Green primary, Blue accent, Yellow highlight,
-  Navy ink), semantic tokens, gradients, logo, and favicon. Read this before any
-  color, theming, or branding change; use tokens, never hardcoded hex.
+  Navy ink), semantic tokens, gradients, logo, favicon, and the blog thumbnail
+  standard and house style. Read this before any color, theming, branding, or
+  thumbnail change; use tokens, never hardcoded hex.
 - [`docs/reference-architectures.md`](docs/reference-architectures.md): the
   `/reference-architectures` section: content rules (public repos only,
   pinned versions, cited numbers), how to add an architecture, and the
@@ -61,9 +62,15 @@ When a post republishes another site's content:
   `bun.lock` and `package-lock.json` (used by Vercel) in the same commit.
 - `.agents/skills/rebuild-seo-artifacts/SKILL.md` — regenerate `sitemap.xml`,
   `llms.txt`, and `llms-full.txt` from `src/content` for SEO/GEO/AEO.
+- `.agents/skills/add-blog-post/SKILL.md` — walk an author through a new
+  post: source, title, slug, date, authors (new profiles and headshots),
+  series, tags, body, colocated figures and files, thumbnail, and description.
+- `.agents/skills/finalize-blog-post/SKILL.md` — get a post ready to merge:
+  checker (`bun run blog:check`), thumbnail, description, spelling and grammar
+  pass, link check (`bun run blog:links`), SEO files, and preview.
 - `.agents/skills/import-substack-post/SKILL.md` — republish a Substack
   article as an MDX blog post with its images and original-source
-  attribution.
+  attribution, then finalize it.
 - `.agents/skills/update-lockfiles/SKILL.md` — update both lockfiles after a
   dependency change, strip proxy URLs, and verify the npm install Vercel runs.
 
