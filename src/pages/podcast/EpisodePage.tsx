@@ -7,6 +7,7 @@ import { MdxProvider } from "@/components/MdxProvider";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { Seo } from "@/components/Seo";
+import { Discussion } from "@/components/Discussion";
 import NotFound from "@/pages/NotFound";
 import {
   SHOW,
@@ -189,6 +190,9 @@ const EpisodePage = () => {
             <ArrowLeft aria-hidden="true" className="h-4 w-4" /> All episodes
           </Link>
         </article>
+        <div className="container pb-16">
+          <Discussion />
+        </div>
       </main>
       <SiteFooter />
     </div>

@@ -11,9 +11,45 @@ import { createElement } from "react";
 import { HelmetProvider } from "react-helmet-async";
 import { ThemeProvider } from "@/components/ThemeProvider";
 
-import { allPosts, posts } from "@/content/content";
+import { allPosts, posts, type Post } from "@/content/content";
 import Blog from "@/pages/Blog";
 import BlogPost from "@/pages/BlogPost";
+
+// The published corpus has no link-out entries, so the behaviour under test is
+// driven by a fixture. The URL has a query string so the `&` escaping in
+// rendered hrefs is exercised too.
+const { fixture } = vi.hoisted(() => ({
+  fixture: {
+    slug: "fixture-link-out",
+    category: "agentic",
+    title: "Fixture link-out post",
+    date: "2020-01-01T00:00:00.000Z",
+    authorSlug: "",
+    authorSlugs: [] as string[],
+    tags: [] as string[],
+    include: ["blog"] as ("blog" | "learn")[],
+    status: "published" as const,
+    kind: "post" as const,
+    externalUrl: "https://example.com/original-post?ref=fixture&utm=1",
+    raw: "",
+    Component: () => null,
+  },
+}));
+
+// Why mock: the link-out behaviour must not depend on which posts happen to be
+// link-outs in live content. The fixture is appended, not prepended, so the
+// blog's featured lead post stays the real one. Everything else is real.
+vi.mock("@/content/content", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/content/content")>();
+  const withFixture = (list: Post[]) => [...list, fixture as unknown as Post];
+  return {
+    ...actual,
+    allPosts: withFixture(actual.allPosts),
+    posts: withFixture(actual.posts),
+    getPost: (category: string, slug: string) =>
+      withFixture(actual.allPosts).find((p) => p.category === category && p.slug === slug),
+  };
+});
 
 const external = allPosts.filter((p) => p.externalUrl);
 const sample = external[0];

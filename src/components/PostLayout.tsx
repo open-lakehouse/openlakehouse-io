@@ -3,6 +3,7 @@ import { Fragment, useRef, useState } from "react";
 import { Check, Copy, FileCode } from "lucide-react";
 import { MdxProvider } from "@/components/MdxProvider";
 import { YouTubeEmbed } from "@/components/YouTubeEmbed";
+import { Discussion } from "@/components/Discussion";
 import { FlowDiagram } from "@/components/mdx/FlowDiagram";
 import { BlogCard } from "@/components/blog/BlogCard";
 import { ShareButtons } from "@/components/blog/ShareButtons";
@@ -209,6 +210,8 @@ export const PostLayout = ({ post, surface }: { post: Post; surface: PostLayoutS
               ))}
             </div>
           )}
+
+          {surface === "blog" && <Discussion />}
         </div>
 
         <aside className="sticky top-24 hidden max-h-[calc(100vh-7rem)] flex-col gap-8 overflow-y-auto lg:flex">
