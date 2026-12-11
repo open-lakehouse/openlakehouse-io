@@ -4,6 +4,8 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { Seo } from "@/components/Seo";
 import { CodeBlock } from "@/components/CodeBlock";
+import { Discussion } from "@/components/Discussion";
+import { RemixPrompt } from "@/components/refarch/RemixPrompt";
 import { ArchitectureBoard } from "@/components/refarch/ArchitectureBoard";
 import { ComponentLink, FaqList, Hero, LinkList, PatternCard, SectionHeading } from "@/components/refarch/parts";
 import { patternJsonLd } from "@/lib/refarch-seo";
@@ -269,6 +271,11 @@ const ArchitecturePage = () => {
             </a>
           </aside>
         </section>
+
+        <RemixPrompt />
+        <div className="container pb-12 md:pb-16">
+          <Discussion />
+        </div>
 
         <section className="border-t border-border bg-muted/30 py-12 md:py-16">
           <div className="container">
