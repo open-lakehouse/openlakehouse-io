@@ -148,3 +148,6 @@ vite.config.ts.timestamp-*
 
 # Prerender SSR bundle
 dist-ssr
+
+# Python bytecode from scripts/*.py
+__pycache__/
