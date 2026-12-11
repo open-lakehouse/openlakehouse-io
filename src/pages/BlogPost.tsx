@@ -4,7 +4,7 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { PostLayout } from "@/components/PostLayout";
 import { Seo } from "@/components/Seo";
 import { ExternalPostRedirect } from "@/components/ExternalPostRedirect";
-import { getPost, getAuthor, formatCategory } from "@/content/content";
+import { getPost, getAuthor, formatCategory, posts, seriesNav } from "@/content/content";
 import { absoluteUrl, canonicalUrl } from "@/lib/seo";
 
 const BlogPost = () => {
@@ -15,6 +15,7 @@ const BlogPost = () => {
 
   const authorsList = post.authorSlugs.map(getAuthor).filter(Boolean) as ReturnType<typeof getAuthor>[];
   const path = `/blog/${post.category}/${post.slug}`;
+  const series = seriesNav(post, posts);
   const articleLd = {
     "@context": "https://schema.org",
     "@type": "Article",
@@ -50,6 +51,12 @@ const BlogPost = () => {
                 }
               : {}),
           },
+        }
+      : {}),
+    ...(series
+      ? {
+          isPartOf: { "@type": "CreativeWorkSeries", name: series.series.title },
+          position: series.index + 1,
         }
       : {}),
     articleSection: formatCategory(post.category),

@@ -156,6 +156,65 @@ a JPEG with a baked checkerboard, so the extraction script flood-fills its
 background into real transparency. An optional third argument extracts and
 archives the cleaner replacement pine used by the current hero composition.
 
+## Blog thumbnails
+
+Every post has one `thumbnail.jpg` next to its `index.mdx`. The same image is
+the blog card (cropped to 16:10), the cover on the post page (16:9), and the
+social preview (`og:image`, about 1.91:1), so it has to survive all three crops.
+
+### Spec
+
+| | |
+| --- | --- |
+| Size | 1600×900 (16:9) |
+| Format | JPEG, under 400 KB. Social networks render JPEG previews most reliably. |
+| Safe zone | Keep faces, the main subject, and anything that must be seen at least 100px from the left and right edges and 40px from the top and bottom. |
+| Text | None baked into illustrations. The card and the page already show the title, and text in the art is cropped and unreadable at card size. The title card below is the one exception. |
+
+`python3 scripts/blog/images.py thumbnail <image> <post-dir> [--focus X,Y]`
+crops any image to this spec, and `bun run blog:check <post>` reports a
+thumbnail that doesn't meet it.
+
+### House style: pixel-art scenes
+
+The default is a detailed pixel-art scene in the homepage hero's world: the
+lake, the cabin, the dock, and retro-futuristic data machinery, in the brand
+palette. Show the post's idea as something happening in that scene, rather than
+as a diagram or a logo wall. Prompt template for image tools:
+
+```text
+Detailed pixel-art illustration, 16:9, for a blog post about <topic>.
+Scene: <one concrete scene that shows the idea, e.g. "engineers loading glowing
+data crates from a dock into a lakeside cabin">.
+Setting: a lakeside lakehouse at dusk, with a cabin, a dock, water, and
+retro-futuristic data machinery.
+Palette: deep navy sky and shadows (#12232A, #1B3139), blue water (#04355D,
+#2272B4, #8ACAFF), green land (#00875C, #42BA91), warm yellow lights (#FFCC66).
+Keep the main subject in the centre; leave the outer edges as background.
+No text, letters, numbers, logos, watermarks, or interface chrome.
+No real people, and no characters, costumes, uniforms, or insignia from
+existing films, TV shows, or games.
+```
+
+### Fallback: the title card
+
+When there's no art (release notes, announcements, link-out entries, or no time),
+`python3 scripts/blog/images.py title-card <post-dir> [--kicker "<line>"]`
+renders a branded card: Navy canvas, the brand gradient bar, the logo, the
+category in Yellow, the title, and a small pixel-art lake and lakehouse. It is
+seeded by the title, so rerunning it gives the same image. The title-card is
+the only thumbnail with text, and that text stays inside the safe zone.
+
+### Avoid
+
+- Screenshots of another site's page: they become a wall of cropped text.
+- Text, logos, or UI baked into illustrations.
+- Wide banners (2:1 and wider) and square images: the crops cut them badly.
+- Hotlinked images: download the image next to the post.
+
+Artwork supplied with a republished post, or a project's own release graphic,
+is fine; normalize it to the spec with the `thumbnail` command.
+
 ## Do / don't
 
 - Do use semantic tokens first, ramps second; keep light + dark parity.

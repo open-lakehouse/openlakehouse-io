@@ -7,6 +7,7 @@ import { FlowDiagram } from "@/components/mdx/FlowDiagram";
 import { BlogCard } from "@/components/blog/BlogCard";
 import { ShareButtons } from "@/components/blog/ShareButtons";
 import { TableOfContents } from "@/components/blog/TableOfContents";
+import { SeriesNav } from "@/components/blog/SeriesNav";
 import { useArticleOutline } from "@/hooks/use-article-outline";
 import { PostCardLink } from "@/components/PostCardLink";
 import {
@@ -17,6 +18,8 @@ import {
   learnPosts,
   posts,
   relatedPosts,
+  seriesNav,
+  seriesPosition,
 } from "@/content/content";
 import { canonicalUrl } from "@/lib/seo";
 
@@ -42,7 +45,9 @@ export const PostLayout = ({ post, surface }: { post: Post; surface: PostLayoutS
   const articleRef = useRef<HTMLDivElement>(null);
   const outline = useArticleOutline(articleRef, `${post.category}/${post.slug}`);
   const minutes = post.readingTime ?? outline.minutes;
-  const related = relatedPosts(post, cfg.pool());
+  const series = seriesNav(post, cfg.pool());
+  // The series box already links every part, so recommend other posts.
+  const related = relatedPosts(post, series ? cfg.pool().filter((p) => !series.parts.includes(p)) : cfg.pool());
   const localPath = `${cfg.rootPath}/${post.category}/${post.slug}`;
 
   // Static .md file emitted at build time + served by dev middleware.
@@ -81,8 +86,16 @@ export const PostLayout = ({ post, surface }: { post: Post; surface: PostLayoutS
             </div>
           )}
 
-          <div className="font-mono text-xs uppercase tracking-[0.06em] text-primary">
-            {formatCategory(post.category)}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs uppercase tracking-[0.06em] text-primary">
+            <span>{formatCategory(post.category)}</span>
+            {series && (
+              <>
+                <span aria-hidden="true" className="opacity-50">·</span>
+                <a href="#series" className="text-muted-foreground transition-colors hover:text-primary">
+                  {seriesPosition(series)} in {series.series.title}
+                </a>
+              </>
+            )}
           </div>
 
           <h1 className="text-balance text-[clamp(2.25rem,5vw,3.5rem)] font-semibold leading-[1.05] tracking-[-0.035em]">
@@ -184,6 +197,8 @@ export const PostLayout = ({ post, surface }: { post: Post; surface: PostLayoutS
               <Body />
             </MdxProvider>
           </div>
+
+          {series && <SeriesNav nav={series} surface={surface} />}
 
           {post.tags.length > 0 && (
             <div className="mt-12 flex flex-wrap gap-2 lg:hidden">

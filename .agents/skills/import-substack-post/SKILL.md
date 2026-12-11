@@ -20,9 +20,9 @@ compiles; the manual pass below makes it publishable.
 - [ ] 1. Branch (feat/<slug>) per .agents/rules/branching-rule.mdc
 - [ ] 2. Run the import script
 - [ ] 3. Review every figure; rebuild screenshots of tables/code as text
-- [ ] 4. Resize the cover thumbnail
+- [ ] 4. Normalize the cover thumbnail
 - [ ] 5. Manual pass on the MDX
-- [ ] 6. Regenerate SEO artifacts, build, and check it visually
+- [ ] 6. Run finalize-blog-post (checks, description, links, SEO, preview)
 - [ ] 7. Clean bun.lock and open the PR
 ```
 
@@ -66,18 +66,20 @@ screenshots of tables and sometimes code:
 - **Diagram or photo**: keep the `<Figure>` and replace the `TODO(import)` alt
   text with a real description.
 
-### 4. Resize the cover
+### 4. Normalize the cover
 
-Covers arrive at 2–4 MB. The post column is 768px wide, so 1600px covers 2x
-screens. Aim for about 500 KB:
+Covers arrive at 2–4 MB and in any shape. Crop and resize to the thumbnail
+standard ("Blog thumbnails" in `docs/brand-guidelines.md`: 1600×900 JPEG,
+under 400 KB):
 
 ```bash
-cd src/content/posts/<category>/<slug>
-sips -Z 1600 -s format jpeg -s formatOptions 72 thumbnail.jpg --out thumbnail.jpg
+python3 scripts/blog/images.py thumbnail \
+  src/content/posts/<category>/<slug>/thumbnail.<ext> src/content/posts/<category>/<slug>
 ```
 
-If the cover is a `.png`, write `--out thumbnail.jpg` and delete the `.png`.
-Only one `thumbnail.*` may remain.
+Look at the cover first. If its subject isn't centred, add `--focus X,Y`
+(0–1) so the 16:9 crop keeps it. The command writes `thumbnail.jpg` and
+removes any other `thumbnail.*`.
 
 ### 5. Manual pass on the MDX
 
@@ -108,36 +110,18 @@ These follow "Republished content attribution" in `AGENTS.md`:
   `not-prose`, so links inside them render unstyled.
 - Don't claim a reuse license unless you've verified the source's license.
 
-### 6. Regenerate, build, and check visually
+### 6. Run finalize-blog-post
 
-Run the `rebuild-seo-artifacts` skill (`bunx tsx scripts/generate-seo.ts`). In
-the diff, `llms.txt` gains a line pointing at the Substack URL and
-`sitemap.xml` doesn't change.
+Run the `finalize-blog-post` skill on `<category>/<slug>`. It runs the post
+checker, fills in the description if needed, checks links, regenerates the SEO
+files, and builds and previews the page. For an import:
 
-```bash
-bun install --frozen-lockfile   # only if node_modules is missing
-bun run build
-./node_modules/.bin/vite preview --port 4179 --strictPort --host 127.0.0.1
-```
-
-Run the preview unsandboxed and from the repo root (pass
-`working_directory`). Otherwise it fails on `uv_interface_addresses`, or
-serves an empty folder if the shell `cd`'d elsewhere. Take screenshots with
-headless Chrome:
-
-```bash
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new \
-  --hide-scrollbars --virtual-time-budget=6000 --window-size=1280,15000 \
-  --screenshot=/tmp/post.png http://127.0.0.1:4179/blog/<category>/<slug>
-```
-
-Check the title, subtitle, author, date, cover, tables, quoted code blocks,
-and footer, plus the card on `/blog`. Headless Chrome won't lay out narrower
-than about 500px, so a 390px screenshot looks clipped on every page. Compare
-against an existing post before treating that as an overflow bug.
-
-`bun run build` reruns the SEO generator. If you built with scratch content,
-run `git checkout -- public/` afterwards.
+- Its spelling and grammar pass only lists issues, because a verbatim
+  republication keeps the author's prose.
+- In the SEO diff, `llms.txt` gains a line pointing at the Substack URL and
+  `sitemap.xml` doesn't change.
+- In the preview, also check the tables and quoted code blocks rebuilt in step
+  3, and the attribution footer.
 
 ### 7. Clean bun.lock and open the PR
 

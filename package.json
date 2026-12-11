@@ -14,8 +14,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "sync:podcast": "bunx tsx scripts/fetch-podcast.ts",
+    "podcast:transcript": "bunx tsx scripts/podcast/normalize-transcript.ts",
     "sync:videos": "node scripts/sync-playlists.mjs",
     "sync:spark-matrix": "node scripts/sync-spark-matrix.mjs",
+    "blog:check": "bunx tsx scripts/blog/check-post.ts",
+    "blog:links": "bunx tsx scripts/blog/check-links.ts",
     "strip-lock-proxy": "bun run scripts/strip-bun-lock-proxy.ts",
     "strip-lock-proxy:check": "bun run scripts/strip-bun-lock-proxy.ts --check"
   },

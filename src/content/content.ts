@@ -16,6 +16,7 @@ type MdxModule = {
 
 const postMods = import.meta.glob("./posts/**/*.mdx", { eager: true }) as Record<string, MdxModule>;
 const authorMods = import.meta.glob("./authors/*.mdx", { eager: true }) as Record<string, MdxModule>;
+const seriesMods = import.meta.glob("./series/*.mdx", { eager: true }) as Record<string, MdxModule>;
 const thumbMods = import.meta.glob("./posts/**/thumbnail.{png,jpg,jpeg,webp,avif}", {
   eager: true,
   query: "?url",
@@ -35,6 +36,14 @@ export type Author = {
   github?: string;
   linkedin?: string;
   Component: ComponentType<any>;
+};
+
+/** A run of posts read in order, defined in src/content/series/<slug>.mdx. */
+export type Series = {
+  slug: string;
+  title: string;
+  /** One sentence shown in the series box on every part. */
+  description?: string;
 };
 
 export type Post = {
@@ -66,6 +75,10 @@ export type Post = {
   externalUrl?: string;
   /** Registry key for an optional flow diagram component (see FlowDiagram.tsx). */
   flowDiagram?: string;
+  /** Slug of the series this post belongs to (src/content/series/<slug>.mdx). */
+  series?: string;
+  /** Position in the series. Parts are ordered by this, then by date. */
+  seriesPart?: number;
   /** Raw MDX source (frontmatter included) for "view as Markdown" + LLM export. */
   raw: string;
   Component: ComponentType<any>;
@@ -130,6 +143,8 @@ function parsePosts(): Post[] {
       originalPublisher: data.originalPublisher ? String(data.originalPublisher) : undefined,
       externalUrl: data.externalUrl ? String(data.externalUrl) : undefined,
       flowDiagram: data.flowDiagram ? String(data.flowDiagram) : undefined,
+      series: data.series ? String(data.series) : undefined,
+      seriesPart: Number.isInteger(data.seriesPart) ? data.seriesPart : undefined,
       raw: "",
       Component: postMods[path].default,
     });
@@ -137,7 +152,22 @@ function parsePosts(): Post[] {
   return posts.sort((a, b) => (a.date < b.date ? 1 : -1));
 }
 
+function parseSeries(): Record<string, Series> {
+  const out: Record<string, Series> = {};
+  for (const path of Object.keys(seriesMods)) {
+    const slug = path.split("/").pop()!.replace(/\.mdx$/, "");
+    const data = seriesMods[path].frontmatter ?? {};
+    out[slug] = {
+      slug,
+      title: data.title ? String(data.title) : slug,
+      description: data.description ? String(data.description) : undefined,
+    };
+  }
+  return out;
+}
+
 export const authors = parseAuthors();
+export const allSeries = parseSeries();
 export const allPosts = parsePosts();
 
 const onSurface = (p: Post, s: Surface) => p.include.includes(s) && p.status === "published";
@@ -189,6 +219,41 @@ export const relatedPosts = (post: Post, pool: Post[], limit = 3) => {
     .slice(0, limit)
     .map(({ p }) => p);
 };
+
+export type SeriesNav = {
+  series: Series;
+  /** Every part, in reading order. */
+  parts: Post[];
+  /** Position of the current post in `parts`. */
+  index: number;
+  previous?: Post;
+  next?: Post;
+};
+
+const samePost = (a: Post, b: Post) => a.category === b.category && a.slug === b.slug;
+
+/**
+ * Where `post` sits in its series: the parts in `pool` plus `post` itself (so a
+ * preview shows its place), ordered by `seriesPart`, then date, then title.
+ * Undefined unless the series is registered and has at least two parts.
+ */
+export const seriesNav = (post: Post, pool: Post[], registry: Record<string, Series> = allSeries): SeriesNav | undefined => {
+  const series = post.series ? registry[post.series] : undefined;
+  if (!series) return undefined;
+  const parts = [...pool.filter((p) => p.series === post.series && !samePost(p, post)), post];
+  if (parts.length < 2) return undefined;
+  const part = (p: Post) => p.seriesPart ?? Number.POSITIVE_INFINITY;
+  parts.sort((a, b) => {
+    if (part(a) !== part(b)) return part(a) < part(b) ? -1 : 1;
+    if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+    return a.title.localeCompare(b.title);
+  });
+  const index = parts.findIndex((p) => samePost(p, post));
+  return { series, parts, index, previous: parts[index - 1], next: parts[index + 1] };
+};
+
+/** "Part 2 of 3" for the post header label and the series box. */
+export const seriesPosition = (nav: SeriesNav) => `Part ${nav.index + 1} of ${nav.parts.length}`;
 
 /** Label for where a link-out entry lives: its publisher, else its hostname. */
 export const externalLabel = (p: Post) => {
