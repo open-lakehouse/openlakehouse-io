@@ -15,19 +15,26 @@ import img1 from "./udfs-udtfs-basics12-builtin-vs-udf.webp";
 import img2 from "./udfs-udtfs-basics07-four-shapes.webp";
 import img3 from "./udfs-udtfs-basics02-partitions.webp";
 import img4 from "./udfs-udtfs-basics08-where-it-runs.webp";
-import img5 from "./udfs-udtfs-scala.gif";
+import img5 from "./udfs-udtfs-scala.mp4";
+import img5Poster from "./udfs-udtfs-scala-poster.webp";
 import img6 from "./udfs-udtfs-step6-scala.webp";
-import img7 from "./udfs-udtfs-sql.gif";
+import img7 from "./udfs-udtfs-sql.mp4";
+import img7Poster from "./udfs-udtfs-sql-poster.webp";
 import img8 from "./udfs-udtfs-step7-sql.webp";
-import img9 from "./udfs-udtfs-scalar.gif";
+import img9 from "./udfs-udtfs-scalar.mp4";
+import img9Poster from "./udfs-udtfs-scalar-poster.webp";
 import img10 from "./udfs-udtfs-step1-scalar.webp";
-import img11 from "./udfs-udtfs-aggregate.gif";
+import img11 from "./udfs-udtfs-aggregate.mp4";
+import img11Poster from "./udfs-udtfs-aggregate-poster.webp";
 import img12 from "./udfs-udtfs-step2-aggregate.webp";
-import img13 from "./udfs-udtfs-udtf.gif";
+import img13 from "./udfs-udtfs-udtf.mp4";
+import img13Poster from "./udfs-udtfs-udtf-poster.webp";
 import img14 from "./udfs-udtfs-step3-udtf.webp";
-import img15 from "./udfs-udtfs-table-arg.gif";
+import img15 from "./udfs-udtfs-table-arg.mp4";
+import img15Poster from "./udfs-udtfs-table-arg-poster.webp";
 import img16 from "./udfs-udtfs-step4-table-arg.webp";
-import img17 from "./udfs-udtfs-analyze.gif";
+import img17 from "./udfs-udtfs-analyze.mp4";
+import img17Poster from "./udfs-udtfs-analyze-poster.webp";
 import img18 from "./udfs-udtfs-step5-analyze.webp";
 import img19 from "./udfs-udtfs-basics09-query-plan.webp";
 import img20 from "./udfs-udtfs-basics11-arrow-batches.webp";
@@ -196,7 +203,7 @@ val lineItems = udf((items: String) => items.split(";").toSeq.collect {
 orders.select(col("order_id"), explode(lineItems(col("items"))).as("li"))
 ```
 
-<img src={img5} alt="udfs-udtfs-scala" />
+<LoopVideo src={img5} poster={img5Poster} alt="udfs-udtfs-scala" />
 
 <img src={img6} alt="udfs-udtfs-step6-scala" />
 
@@ -243,7 +250,7 @@ df.select(F.expr("slug_java(...)"))   # plan: Project, Scan
 
 That's a decent option when a team writes PySpark but one hot function needs to be fast and the logic won't fit in SQL. It runs the other way too: anything registered with `spark.udf.register` or `spark.udtf.register` is callable from SQL in the same session, which is how the SQL queries in Steps 3 to 5 below reach the Python classes.
 
-<img src={img7} alt="udfs-udtfs-sql" />
+<LoopVideo src={img7} poster={img7Poster} alt="udfs-udtfs-sql" />
 
 <img src={img8} alt="udfs-udtfs-step7-sql" />
 
@@ -306,7 +313,7 @@ def slug_arrow(s: pa.Array) -> pa.Array:
     return pc.utf8_lower(pc.replace_substring_regex(pc.utf8_trim_whitespace(s), r"[^A-Za-z]+", "-"))
 ```
 
-<img src={img9} alt="udfs-udtfs-scalar" />
+<LoopVideo src={img9} poster={img9Poster} alt="udfs-udtfs-scalar" />
 
 <img src={img10} alt="udfs-udtfs-step1-scalar" />
 
@@ -341,7 +348,7 @@ def geomean_arrow(totals: pa.Array) -> float:
     return math.exp(pc.mean(pc.ln(totals)).as_py())
 ```
 
-<img src={img11} alt="udfs-udtfs-aggregate" />
+<LoopVideo src={img11} poster={img11Poster} alt="udfs-udtfs-aggregate" />
 
 <img src={img12} alt="udfs-udtfs-step2-aggregate" />
 
@@ -367,7 +374,7 @@ spark.sql("""
 """)
 ```
 
-<img src={img13} alt="udfs-udtfs-udtf" />
+<LoopVideo src={img13} poster={img13Poster} alt="udfs-udtfs-udtf" />
 
 <img src={img14} alt="udfs-udtfs-step3-udtf" />
 
@@ -470,7 +477,7 @@ spark.sql("""
 """)
 ```
 
-<img src={img15} alt="udfs-udtfs-table-arg" />
+<LoopVideo src={img15} poster={img15Poster} alt="udfs-udtfs-table-arg" />
 
 <img src={img16} alt="udfs-udtfs-step4-table-arg" />
 
@@ -543,7 +550,7 @@ class NoteFields:
         yield tuple(pairs.get(k) for k in keys.split(","))
 ```
 
-<img src={img17} alt="udfs-udtfs-analyze" />
+<LoopVideo src={img17} poster={img17Poster} alt="udfs-udtfs-analyze" />
 
 <img src={img18} alt="udfs-udtfs-step5-analyze" />
 

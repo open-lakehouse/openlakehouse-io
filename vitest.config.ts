@@ -7,9 +7,11 @@ import remarkMdxFrontmatter from "remark-mdx-frontmatter";
 import rehypeSlug from "rehype-slug";
 import rehypeAutolinkHeadings from "rehype-autolink-headings";
 import path from "path";
+import { postFrontmatterPlugin } from "./scripts/vite-post-frontmatter";
 
 export default defineConfig({
   plugins: [
+    postFrontmatterPlugin(),
     // Compile MDX with `development: false` so tests catch the prod-only
     // `jsxDEV is not a function` regression (MDX must emit `jsx`, not `jsxDEV`).
     { enforce: "pre", ...mdx({

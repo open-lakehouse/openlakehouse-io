@@ -10,12 +10,18 @@ originalUrl: "https://systemsnull.net/posts/data-engineering-ai/spark-connect-ru
 originalPublisher: "systems/null"
 ---
 
-import img0 from "./spark-connect-rust-duckdb-polars-deps.gif";
-import img1 from "./spark-connect-rust-duckdb-polars-data.gif";
-import img2 from "./spark-connect-rust-duckdb-polars-arrow.gif";
-import img3 from "./spark-connect-rust-duckdb-polars-duckdb.gif";
-import img4 from "./spark-connect-rust-duckdb-polars-polars.gif";
-import img5 from "./spark-connect-rust-duckdb-polars-back.gif";
+import img0 from "./spark-connect-rust-duckdb-polars-deps.mp4";
+import img0Poster from "./spark-connect-rust-duckdb-polars-deps-poster.webp";
+import img1 from "./spark-connect-rust-duckdb-polars-data.mp4";
+import img1Poster from "./spark-connect-rust-duckdb-polars-data-poster.webp";
+import img2 from "./spark-connect-rust-duckdb-polars-arrow.mp4";
+import img2Poster from "./spark-connect-rust-duckdb-polars-arrow-poster.webp";
+import img3 from "./spark-connect-rust-duckdb-polars-duckdb.mp4";
+import img3Poster from "./spark-connect-rust-duckdb-polars-duckdb-poster.webp";
+import img4 from "./spark-connect-rust-duckdb-polars-polars.mp4";
+import img4Poster from "./spark-connect-rust-duckdb-polars-polars-poster.webp";
+import img5 from "./spark-connect-rust-duckdb-polars-back.mp4";
+import img5Poster from "./spark-connect-rust-duckdb-polars-back-poster.webp";
 
 *Originally published on [systems/null](https://systemsnull.net/posts/data-engineering-ai/spark-connect-rust-duckdb-polars).*
 
@@ -117,7 +123,7 @@ polars = { version = "0.55.2", features = [
 ] }
 ```
 
-<img src={img0} alt="spark-connect-rust-duckdb-polars-deps" />
+<LoopVideo src={img0} poster={img0Poster} alt="spark-connect-rust-duckdb-polars-deps" />
 
 Two version facts are worth knowing before you touch that file. DuckDB 2.0 came out on 2026-10-21, and its Rust crate (`duckdb` 1.20000.1; the crate encodes DuckDB 2.0.0 in the minor version) is built on arrow-rs 60, while the client is still on 58. Different arrow-rs majors are different Rust types, so a `RecordBatch` from the client won't type-check where DuckDB wants one; the hand-off is the Arrow IPC bytes from `to_arrow()`, which any arrow-rs major can read. Polars doesn't use arrow-rs at all; it ships its own Arrow implementation (`polars-arrow`) and reads the same IPC bytes. The client's `to_polars()` does exactly that internally, but against polars 0.54, so the demo leaves that feature off and calls Polars' IPC reader itself, which works with whatever polars you have. As for Polars 2.0, it's a Python release (2.0.0 on 2026-10-06, 2.1 since). There's no 2.x `polars` crate yet, and the 2.x source only builds with Polars' own patched `hashbrown` and a nightly toolchain, so the newest crate, 0.55.2, is what a Rust program gets. (The client's own [installation page](https://apache.github.io/spark-connect-rust/installation/) says Rust 1.70 or later, which is true of the client alone; Polars is what raises the floor.) The first build took 4m23s in a clean container, since DuckDB compiles from source, and a rebuild after a code change takes seconds.
 
@@ -151,7 +157,7 @@ Spark 4.2.0 at sc://localhost:15002
   orders: 20000000 rows
 ```
 
-<img src={img1} alt="spark-connect-rust-duckdb-polars-data" />
+<LoopVideo src={img1} poster={img1Poster} alt="spark-connect-rust-duckdb-polars-data" />
 
 ## Step 2: Getting a result out as Arrow (four ways, and one of them is wrong)
 
@@ -179,7 +185,7 @@ arrow-rs schema: order_id: Int64, city: Utf8, ts: Timestamp(µs, "Etc/UTC"),
 as Arrow IPC: 77.3 MiB
 ```
 
-<img src={img2} alt="spark-connect-rust-duckdb-polars-arrow" />
+<LoopVideo src={img2} poster={img2Poster} alt="spark-connect-rust-duckdb-polars-arrow" />
 
 The batch count is the server's choice, not yours. Connect caps each batch at `spark.sql.execution.arrow.maxRecordsPerBatch` rows (default 10,000) and at a byte size, `spark.connect.grpc.arrow.maxBatchSize` (default 128 MiB in Spark 4.x, of which it uses 70%), and the client hands you the batches exactly as they arrived. Here the row cap is the one that bites (176 batches rather than the 167 the cap alone would give, since a batch never spans two partitions), and `arrow::compute::concat_batches` joins the pieces into one when a consumer wants that.
 
@@ -257,7 +263,7 @@ FROM surged GROUP BY 1 ORDER BY 1
   PASS  ASOF JOIN kept every order: 1667285
 ```
 
-<img src={img3} alt="spark-connect-rust-duckdb-polars-duckdb" />
+<LoopVideo src={img3} poster={img3Poster} alt="spark-connect-rust-duckdb-polars-duckdb" />
 
 The double cast on `ts` is the one seam in this step. Spark's `timestamp` arrives tagged with the session time zone (`Timestamp(µs, "Etc/UTC")`), DuckDB maps that to `TIMESTAMP WITH TIME ZONE`, and a direct cast to `DATE` fails with `Conversion Error: Unimplemented type for cast (TIMESTAMP WITH TIME ZONE -> DATE)`. Zone-aware casts are what DuckDB's ICU extension provides, and the `bundled` build doesn't include it (duckdb-rs has an `icu` feature that does). Casting through plain `TIMESTAMP` sidesteps it for a UTC session; for any other zone, add the feature or do the date arithmetic in Spark before collecting.
 
@@ -305,7 +311,7 @@ polars schema: {"city": String, "day": Date, "orders": Int64, "revenue": Float64
   PASS  Polars sum(orders) == Spark count(orders): 20000000
 ```
 
-<img src={img4} alt="spark-connect-rust-duckdb-polars-polars" />
+<LoopVideo src={img4} poster={img4Poster} alt="spark-connect-rust-duckdb-polars-polars" />
 
 Getting the aggregate into Polars took 695 ms here (nearly all of it Spark running the group-by) and the rolling computation after it 5 ms, which is the ratio you'd hope for when Spark is doing the heavy part. (Since polars 0.54, `over()` returns a `Result`, hence the `?` inside the expression list; nothing I read warned me about that.) The IPC copy is cheap: once `to_arrow()` has produced the 77.3 MiB IPC file for the whole 1.67-million-row slice, reading it into Polars takes 72 ms.
 
@@ -336,7 +342,7 @@ struct<day:date,orders:bigint,revenue:double,surged_revenue:double,avg_multiplie
   PASS  Spark sum(surged_revenue) == DuckDB sum: 103926081.03 vs 103926081.02
 ```
 
-<img src={img5} alt="spark-connect-rust-duckdb-polars-back" />
+<LoopVideo src={img5} poster={img5Poster} alt="spark-connect-rust-duckdb-polars-back" />
 
 That is 157 ms for 30 rows, timed as one step from Arrow to the saved table. (The cent between the sums is floating point, not lost data: Spark and DuckDB add the same thirty doubles in a different order, so the check allows five cents rather than demanding an exact match.) The row conversion grows with row count the same way `collect()` does in the other direction, so for big data going back, write it somewhere both sides can read and `spark.read()` it instead. A `create_dataframe` that took batches directly would be a very welcome addition to the client, since the IPC writer it needs is already in there.
 

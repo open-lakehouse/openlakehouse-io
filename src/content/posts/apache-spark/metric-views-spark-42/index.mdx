@@ -10,13 +10,20 @@ originalUrl: "https://systemsnull.net/posts/data-engineering-ai/metric-views-spa
 originalPublisher: "systems/null"
 ---
 
-import img0 from "./metric-views-spark-42-file.gif";
-import img1 from "./metric-views-spark-42-query.gif";
-import img2 from "./metric-views-spark-42-define.gif";
-import img3 from "./metric-views-spark-42-register.gif";
-import img4 from "./metric-views-spark-42-jdbc.gif";
-import img5 from "./metric-views-spark-42-dashboard.gif";
-import img6 from "./metric-views-spark-42-agent.gif";
+import img0 from "./metric-views-spark-42-file.mp4";
+import img0Poster from "./metric-views-spark-42-file-poster.webp";
+import img1 from "./metric-views-spark-42-query.mp4";
+import img1Poster from "./metric-views-spark-42-query-poster.webp";
+import img2 from "./metric-views-spark-42-define.mp4";
+import img2Poster from "./metric-views-spark-42-define-poster.webp";
+import img3 from "./metric-views-spark-42-register.mp4";
+import img3Poster from "./metric-views-spark-42-register-poster.webp";
+import img4 from "./metric-views-spark-42-jdbc.mp4";
+import img4Poster from "./metric-views-spark-42-jdbc-poster.webp";
+import img5 from "./metric-views-spark-42-dashboard.mp4";
+import img5Poster from "./metric-views-spark-42-dashboard-poster.webp";
+import img6 from "./metric-views-spark-42-agent.mp4";
+import img6Poster from "./metric-views-spark-42-agent-poster.webp";
 
 *Originally published on [systems/null](https://systemsnull.net/posts/data-engineering-ai/metric-views-spark-42).*
 
@@ -53,7 +60,7 @@ measures:
     expr: COUNT(DISTINCT user_id)
 ```
 
-<img src={img0} alt="metrics/delivery_metrics.yaml open in nvim: version 0.1, the source, two dimensions and four measures" />
+<LoopVideo src={img0} poster={img0Poster} alt="metrics/delivery_metrics.yaml open in nvim: version 0.1, the source, two dimensions and four measures" />
 
 Registering it is one statement with the file's contents between the dollar-sign markers:
 
@@ -87,7 +94,7 @@ ORDER BY sessions DESC
 +--------+--------+---------------+------------+
 ```
 
-<img src={img1} alt="Example 04 running beside its queries: the month's conversion rate 0.0923, 9,994 active users and 79,000 sessions, then one row per region and per day" />
+<LoopVideo src={img1} poster={img1Poster} alt="Example 04 running beside its queries: the month's conversion rate 0.0923, 9,994 active users and 79,000 sessions, then one row per region and per day" />
 
 Without the `GROUP BY`, the same measures come back for the month: 79,000 sessions, a conversion rate of 0.0923, 9,994 active users. The formula appears in one place and each query evaluates it at its own grain.
 
@@ -151,7 +158,7 @@ measures:
       / NULLIF(COUNT(DISTINCT CASE WHEN order_id IS NOT NULL THEN user_id END), 0)
 ```
 
-<img src={img2} alt="metrics/order_metrics.yaml open in nvim: a SQL source joining sessions to orders, the remote-region filter, the day_type and region_tier dimensions and seven measures" />
+<LoopVideo src={img2} poster={img2Poster} alt="metrics/order_metrics.yaml open in nvim: a SQL source joining sessions to orders, the remote-region filter, the day_type and region_tier dimensions and seven measures" />
 
 The left join keeps sessions that never ordered, so the conversion rate counts them. The filter excludes the remote region from every query of the view. `day_type` and `region_tier` are defined once, in the view. The measures fix the definitions: a paying user is a distinct user with an order, and ARPPU divides revenue by that count. Qualified names (`default.sessions`, not `sessions`) keep the definition meaning the same thing from any current database.
 
@@ -169,7 +176,7 @@ default.delivery_metrics  <-  metrics/delivery_metrics.yaml
     active_users         bigint
 ```
 
-<img src={img3} alt="apps/register.py on its register function, run on both YAML files: each view is created WITH METRICS and its dimensions and measures are listed with their types" />
+<LoopVideo src={img3} poster={img3Poster} alt="apps/register.py on its register function, run on both YAML files: each view is created WITH METRICS and its dimensions and measures are listed with their types" />
 
 From then on the definition has the catalog-backed lifetime and discovery of a view. It appears in `SHOW VIEWS`, `DESCRIBE TABLE` lists dimensions and measures as typed columns, and `DESCRIBE TABLE EXTENDED` shows `Type: METRIC_VIEW` with the YAML itself under `View Text`. The dashboard and the agent in the demo both read the definition from there.
 
@@ -248,7 +255,7 @@ make jdbc SQL="SELECT region, MEASURE(total_sessions) AS sessions,
 +-----------+-----------+------------------+---------------+
 ```
 
-<img src={img4} alt="make jdbc running a MEASURE query through a command-line JDBC client over jdbc:sc://, printing the by-region table" />
+<LoopVideo src={img4} poster={img4Poster} alt="make jdbc running a MEASURE query through a command-line JDBC client over jdbc:sc://, printing the by-region table" />
 
 **A dashboard with no formula in it.** `apps/dashboard.py` asks the catalog which views are metric views, reads each one's YAML, offers the dimensions and measures as controls, and runs the `MEASURE()` query for whatever is picked. A measure added to the file and registered with `make register` appears in the dropdown with no change to the dashboard.
 
@@ -283,7 +290,7 @@ GROUP BY region ORDER BY total_sessions DESC
 +--------+--------------+------------------+---------------+
 ```
 
-<img src={img5} alt="The Streamlit dashboard on default.delivery_metrics: one measure is removed, the table and query update, and the definition read from the catalog opens underneath" />
+<LoopVideo src={img5} poster={img5Poster} alt="The Streamlit dashboard on default.delivery_metrics: one measure is removed, the table and query update, and the definition read from the catalog opens underneath" />
 
 **An agent using the same view.** `apps/agent.py` gives Claude one tool, `run_sql`, the metric views' definitions read from the catalog, and one rule: ask for a measure at the grain the answer needs. When I asked for June's conversion rate overall and by region, it used `default.delivery_metrics` twice: once at the regional grain and once for the month.
 
@@ -319,7 +326,7 @@ For weekend sessions in core regions (metro and urban):
 - Revenue per paying user: about $34.35. That's the same revenue across 1,427 paying users.
 ```
 
-<img src={img6} alt="make agent asking for average order value and revenue per paying user in core regions on weekends: the agent runs one MEASURE query over order_metrics and answers 31.52 and 34.35" />
+<LoopVideo src={img6} poster={img6Poster} alt="make agent asking for average order value and revenue per paying user in core regions on weekends: the agent runs one MEASURE query over order_metrics and answers 31.52 and 34.35" />
 
 One statement at the right grain, checkable without re-deriving it. The agent was not told what "core" means or what a paying user is; both definitions came from the catalog. With only the tables, it needed eight statements, including five attempts to find and read the metric view definition so it could discover that `core` meant metro and urban.
 

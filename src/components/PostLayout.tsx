@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Check, Copy, FileCode } from "lucide-react";
 import { MdxProvider } from "@/components/MdxProvider";
 import { YouTubeEmbed } from "@/components/YouTubeEmbed";
@@ -17,6 +17,7 @@ import {
   getAuthor,
   learnPosts,
   posts,
+  preloadPostBody,
   relatedPosts,
   seriesNav,
   seriesPosition,
@@ -43,7 +44,18 @@ export const PostLayout = ({ post, surface }: { post: Post; surface: PostLayoutS
   const Body = post.Component;
   const [copied, setCopied] = useState(false);
   const articleRef = useRef<HTMLDivElement>(null);
-  const outline = useArticleOutline(articleRef, `${post.category}/${post.slug}`);
+  // The body is its own chunk. The outline reads the rendered headings, so it
+  // must run again once this post's body has arrived.
+  const postKey = `${post.category}/${post.slug}`;
+  const [bodyLoadedFor, setBodyLoadedFor] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    preloadPostBody(post).then(() => live && setBodyLoadedFor(postKey));
+    return () => {
+      live = false;
+    };
+  }, [post, postKey]);
+  const outline = useArticleOutline(articleRef, `${postKey}:${bodyLoadedFor === postKey}`);
   const minutes = post.readingTime ?? outline.minutes;
   const series = seriesNav(post, cfg.pool());
   // The series box already links every part, so recommend other posts.
