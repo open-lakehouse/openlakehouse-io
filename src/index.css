@@ -539,3 +539,18 @@ button.smx-c { @apply cursor-pointer outline-none focus-visible:ring-2 focus-vis
 #main-content:focus {
   outline: none;
 }
+
+/* Continuous motion stops for reduced-motion readers. Entrance fades and
+   hover transitions are one-shot and stay. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-pulse,
+  .animate-blob-1,
+  .animate-blob-2,
+  .animate-blob-3,
+  .animate-blob-4 {
+    animation: none;
+  }
+}

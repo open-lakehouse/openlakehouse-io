@@ -77,7 +77,7 @@ export const LogoMarquee = () => {
   return (
     <section
       aria-label="Featured open source projects"
-      className="relative overflow-hidden border-y border-white/10 bg-brand-gradient py-5"
+      className="relative overflow-hidden motion-reduce:overflow-x-auto border-y border-white/10 bg-brand-gradient py-5"
     >
       <style>{`
         @keyframes logo-marquee {
@@ -88,6 +88,10 @@ export const LogoMarquee = () => {
           animation: logo-marquee 40s linear infinite;
         }
         .logo-marquee-track:hover { animation-play-state: paused; }
+        /* Static: the row is panned by hand, and the duplicated copy only serves the loop. */
+        @media (prefers-reduced-motion: reduce) {
+          .logo-marquee-track { animation: none; }
+        }
       `}</style>
 
       {/* Edge fades */}
