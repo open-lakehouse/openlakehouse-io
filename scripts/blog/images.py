@@ -18,8 +18,12 @@
   avatar <image> <author-slug>
       Square-crop a headshot to 400x400 and save public/authors/<slug>.jpg.
 
-Needs Pillow (`python3 -m pip install pillow`). title-card also needs Google
-Chrome or Chromium (set CHROME=/path/to/chrome if it isn't found).
+  social-card <name> --title T [--category C] [--kicker K]
+      The same card at the social size (1200x630), saved to public/og/<name>.jpg
+      as the og:image fallback for pages without their own image. C is a slug.
+
+Needs Pillow (`python3 -m pip install pillow`). title-card and social-card also
+need Google Chrome or Chromium (set CHROME=/path/to/chrome if it isn't found).
 """
 
 from __future__ import annotations
@@ -236,19 +240,14 @@ def title_size(title: str) -> int:
     return 96 if n <= 32 else 84 if n <= 56 else 72 if n <= 84 else 60
 
 
-def cmd_title_card(args: argparse.Namespace) -> None:
-    post_dir = post_dir_arg(args.post_dir)
-    title = args.title or frontmatter_value(post_dir / "index.mdx", "title")
-    if not title:
-        fail("no title in the frontmatter; pass --title")
-    category = args.category or post_dir.parent.name
-    kicker = f'<div class="kicker">{html.escape(args.kicker)}</div>' if args.kicker else ""
+def render_card(title: str, category: str, kicker: str | None) -> Image.Image:
+    kicker_html = f'<div class="kicker">{html.escape(kicker)}</div>' if kicker else ""
     page = CARD_HTML.format(
         size=title_size(title),
         logo=(ROOT / "src/assets/bundled/olai-logo-white.png").as_uri(),
         category=html.escape(format_category(category)),
         title=html.escape(title),
-        kicker=kicker,
+        kicker=kicker_html,
         seed=sum(ord(c) * (i + 1) for i, c in enumerate(title)) % 2**31,
     )
     with tempfile.TemporaryDirectory() as tmp:
@@ -263,8 +262,34 @@ def cmd_title_card(args: argparse.Namespace) -> None:
             ],
             check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
-        img = open_rgb(shot).crop((0, 0, THUMB[0], THUMB[1]))
-    write_thumbnail(post_dir, img)
+        return open_rgb(shot).crop((0, 0, THUMB[0], THUMB[1]))
+
+
+def cmd_title_card(args: argparse.Namespace) -> None:
+    post_dir = post_dir_arg(args.post_dir)
+    title = args.title or frontmatter_value(post_dir / "index.mdx", "title")
+    if not title:
+        fail("no title in the frontmatter; pass --title")
+    category = args.category or post_dir.parent.name
+    write_thumbnail(post_dir, render_card(title, category, args.kicker))
+
+
+# ------------------------------------------------------------------ social card
+
+SOCIAL = (1200, 630)
+SOCIAL_MAX_KB = 300
+
+
+def cmd_social_card(args: argparse.Namespace) -> None:
+    name = kebab(args.name)
+    img = render_card(args.title, args.category, args.kicker)
+    # The 1600x900 card keeps its top bar and lake at the same place once the
+    # bottom 60px are cropped, so the 1200x630 output is the same design.
+    img = img.crop((0, 0, THUMB[0], THUMB[0] * SOCIAL[1] // SOCIAL[0])).resize(SOCIAL, Image.LANCZOS)
+    out = ROOT / "public/og" / f"{name}.jpg"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(jpeg_bytes(img, SOCIAL_MAX_KB, quality=85))
+    print(f"wrote {show(out)} ({SOCIAL[0]}x{SOCIAL[1]}, {out.stat().st_size // 1024} KB)")
 
 
 # ------------------------------------------------------------------ figure
@@ -355,6 +380,13 @@ def main() -> None:
     p.add_argument("--category", help="category slug (default: the post's folder)")
     p.add_argument("--kicker", help="optional line under the title, e.g. a series name")
     p.set_defaults(run=cmd_title_card)
+
+    p = sub.add_parser("social-card", help="render a 1200x630 og:image fallback to public/og/")
+    p.add_argument("name", help="file name without extension, e.g. learn")
+    p.add_argument("--title", required=True)
+    p.add_argument("--category", default="open-lakehouse", help="category slug shown in the chip")
+    p.add_argument("--kicker", help="optional line under the title")
+    p.set_defaults(run=cmd_social_card)
 
     p = sub.add_parser("figure", help="add an image next to the post and print the MDX")
     p.add_argument("image")
