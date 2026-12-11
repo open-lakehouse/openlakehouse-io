@@ -22,6 +22,12 @@ const resources = [
     to: "#learn",
   },
   {
+    icon: BookOpen,
+    title: "Glossary",
+    desc: "Plain-language definitions of table formats, catalogs, Spark Connect and agent terms, each linked to the page that explains it.",
+    to: "/glossary",
+  },
+  {
     icon: Newspaper,
     title: "Blog",
     desc: "Long-form posts on formats, engines, governance, and agentic AI on the lakehouse.",
@@ -167,7 +173,7 @@ const Learn = () => (
       </section>
 
       <section className="container py-20">
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
           {resources.map(({ icon: Icon, title, desc, to }) => {
             const inner = (
               <>

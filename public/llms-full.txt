@@ -12056,6 +12056,71 @@ Canonical page: https://openlakehouse.io/agentic-data-engineering
 
 ---
 
+# Lakehouse Masterclass: Build Your First Open Lakehouse
+
+URL: https://openlakehouse.io/lakehouse-masterclass
+Course: https://open-lakehouse.github.io/lakehouse-masterclass/
+Repository: https://github.com/open-lakehouse/lakehouse-masterclass
+
+Lakehouse Masterclass, also published as Build Your First Open Lakehouse, is a free, Apache-2.0-licensed online course. It starts from an empty directory and adds one architectural layer per chapter until the system runs on a single machine with no cloud account: SeaweedFS object storage, Apache Spark through Spark Connect, Apache Iceberg tables in Unity Catalog OSS, Kafka and Structured Streaming, Spark Declarative Pipelines, Apache Airflow, DuckDB serving, MLflow, and an agent under explicit policies. Each chapter ends with a checkpoint that verifies the layer works.
+
+## Chapters
+
+1. [Foundations](https://open-lakehouse.github.io/lakehouse-masterclass/chapters/ch01-foundations/)
+2. [Setup](https://open-lakehouse.github.io/lakehouse-masterclass/chapters/ch02-setup/)
+3. [Agentic data engineering](https://open-lakehouse.github.io/lakehouse-masterclass/chapters/ch03-agentic-data-engineering/)
+4. [Storage](https://open-lakehouse.github.io/lakehouse-masterclass/chapters/ch04-storage/)
+5. [Compute](https://open-lakehouse.github.io/lakehouse-masterclass/chapters/ch05-compute/)
+5.5. [Iceberg for Spark 4.3](https://open-lakehouse.github.io/lakehouse-masterclass/chapters/ch05-5-iceberg-runtime/)
+6. [Tables and Catalog](https://open-lakehouse.github.io/lakehouse-masterclass/chapters/ch06-tables-catalog/)
+7. [Ingestion](https://open-lakehouse.github.io/lakehouse-masterclass/chapters/ch07-ingestion/)
+8. [Transformation](https://open-lakehouse.github.io/lakehouse-masterclass/chapters/ch08-transformation/)
+9. [Streaming](https://open-lakehouse.github.io/lakehouse-masterclass/chapters/ch09-streaming/)
+10. [Orchestration](https://open-lakehouse.github.io/lakehouse-masterclass/chapters/ch10-orchestration/)
+11. [Serving](https://open-lakehouse.github.io/lakehouse-masterclass/chapters/ch11-serving/)
+12. [AI](https://open-lakehouse.github.io/lakehouse-masterclass/chapters/ch12-ai/)
+13. [Agents](https://open-lakehouse.github.io/lakehouse-masterclass/chapters/ch13-agents/)
+14. [Deploy, Teardown, and Where to Go Next](https://open-lakehouse.github.io/lakehouse-masterclass/chapters/ch14-deploy-teardown/)
+
+---
+
+# Open Lakehouse glossary
+
+URL: https://openlakehouse.io/glossary
+
+Plain-language definitions of core open lakehouse terms: table formats, snapshots, catalogs, medallion architecture, Spark Connect, Declarative Pipelines, agents and MCP, each linked to the page that explains it.
+
+- **Agent sandbox.** A container or microVM in which an agent's code runs. Provider credentials stay outside the sandbox, and the agent holds only its own identity. See [The Agentic Lakehouse](https://openlakehouse.io/agentic-lakehouse).
+- **Agentic lakehouse.** A lakehouse that AI agents work in: sandboxed sessions, tables read through a governed catalog, pipeline changes that go through review, and traces of every step. See [The Agentic Lakehouse](https://openlakehouse.io/agentic-lakehouse).
+- **Backfill.** Re-running a pipeline for past time intervals, for example after a fix or a late source load. The Airflow DAG in the batch medallion pattern replays past intervals for this. See [Batch medallion with Spark Declarative Pipelines](https://openlakehouse.io/reference-architectures/batch-medallion).
+- **Catalog.** A service that records which tables exist, where their metadata lives and who may use them. Engines ask the catalog for a table before they read or write it. See [Catalogs](https://openlakehouse.io/technologies/catalogs).
+- **Change data capture (CDC).** Reading the inserts, updates and deletes made in a source system and applying them to a target table, in order, by key. See [Change data capture with SCD type 2](https://openlakehouse.io/reference-architectures/change-data-capture).
+- **Checkpoint.** A durable record of a streaming query's progress, so a restarted query resumes where it stopped. The checkpoint is what makes a streaming write to a table exactly-once. See [Streaming medallion](https://openlakehouse.io/reference-architectures/streaming-medallion).
+- **Compaction.** Rewriting many small data files as fewer, larger ones so that reads are faster. In Apache Iceberg this is done with the rewrite_data_files procedure. See [Streaming medallion](https://openlakehouse.io/reference-architectures/streaming-medallion).
+- **Credential vending.** The catalog returns short-lived storage credentials, scoped to one table's path, when an engine loads that table, so engines do not need broad storage keys. See [One catalog, many engines](https://openlakehouse.io/reference-architectures/multi-engine-catalog).
+- **Delta Sharing.** An open REST protocol for sharing live tables across organizations without copying them. See [Open data sharing](https://openlakehouse.io/reference-architectures/open-data-sharing).
+- **Dry run.** Running a pipeline's plan against the real catalog without processing data, to catch structural errors before any run changes a table. See [Governed AI agents for data engineering](https://openlakehouse.io/reference-architectures/governed-ai-agents).
+- **Lakehouse.** An architecture that keeps data in open table formats on object storage, so that many engines can query the same tables with warehouse-style transactions. See [Open source data engineering](https://openlakehouse.io/open-source-data-engineering).
+- **Manifest.** In Apache Iceberg, a file that lists data files together with their statistics. A manifest list points to the manifests that make up one snapshot. See [Lakehouse formats](https://openlakehouse.io/technologies/lakehouse-formats).
+- **Medallion architecture.** A layering convention: bronze holds raw data as it landed, silver holds cleaned and deduplicated data, and gold holds the aggregates that consumers read. See [Batch medallion with Spark Declarative Pipelines](https://openlakehouse.io/reference-architectures/batch-medallion).
+- **Model Context Protocol (MCP).** An open protocol that exposes tools and data to AI agents, so one agent can use tools from many servers through the same interface. See [The Agentic Lakehouse](https://openlakehouse.io/agentic-lakehouse).
+- **Object storage.** Storage that holds data as objects behind an HTTP API, such as the S3 API. Lakehouse tables keep their data files in object storage. See [The open lakehouse on a laptop](https://openlakehouse.io/reference-architectures/laptop-open-lakehouse).
+- **OpenLineage.** An open standard for jobs to emit lineage events that record which tables each job read and wrote. See [Open governance](https://openlakehouse.io/technologies/open-governance).
+- **Open table format.** A table layout, such as Apache Iceberg or Delta Lake, that stores data as Parquet files together with metadata recording which files make up the table and how it has changed. See [Lakehouse formats](https://openlakehouse.io/technologies/lakehouse-formats).
+- **Parquet.** The columnar file format in which open table formats store their data by default. See [Lakehouse formats](https://openlakehouse.io/technologies/lakehouse-formats).
+- **Policy pushdown.** Enforcing access rules inside the query plan, so that filters and column masks run in the engine rather than in a view. See [Policy pushdown and open lineage](https://openlakehouse.io/reference-architectures/policy-and-lineage).
+- **Real-Time Mode.** A Structured Streaming trigger that processes records continuously, for queries that need millisecond latency. See [Real-time streaming with Spark Real-Time Mode](https://openlakehouse.io/reference-architectures/real-time-streaming).
+- **REST catalog.** The Apache Iceberg REST catalog specification: a standard HTTP API for listing, creating and committing Iceberg tables, so compatible engines can use any compliant catalog. See [Catalogs](https://openlakehouse.io/technologies/catalogs).
+- **Semantic layer.** Measures and dimensions defined once over a table and queried by name. In Spark, metric views declare them in YAML and query them with MEASURE(). See [Semantic layer with Spark metric views](https://openlakehouse.io/reference-architectures/semantic-layer).
+- **Snapshot.** In Apache Iceberg, the state of a table after one commit, recorded as the set of data files that make up the table at that point. Snapshots let a table be read as it was and rolled back. See [The Agentic Lakehouse](https://openlakehouse.io/agentic-lakehouse).
+- **Spark Connect.** Spark's gRPC client-server protocol. Thin clients send query plans to a remote Spark server, so the client does not need to run a Spark driver. See [An Idiot's Guide to Spark Connect Clients](https://openlakehouse.io/blog/apache-spark/idiots-guide-spark-connect-clients).
+- **Spark Declarative Pipelines.** A framework in Apache Spark 4.1 and later in which you declare tables and flows, and Spark works out how to run them in dependency order. See [Batch medallion with Spark Declarative Pipelines](https://openlakehouse.io/reference-architectures/batch-medallion).
+- **Structured Streaming.** Spark's streaming engine, built on the DataFrame and SQL APIs. A query reads new data incrementally from a source and writes results to a sink. See [Spark Masterclass](https://openlakehouse.io/spark-masterclass).
+- **Time travel.** Querying a table as it was at an earlier version or snapshot. Delta Lake and Apache Iceberg both support it. See [Delta Lake](https://openlakehouse.io/technologies/delta-lake).
+- **Variant.** A Spark SQL data type that stores semi-structured data, such as JSON, in a binary encoding, so fields can be read without parsing the whole document. See [Spark Masterclass](https://openlakehouse.io/spark-masterclass).
+
+---
+
 # Spark Masterclass
 
 URL: https://openlakehouse.io/spark-masterclass
