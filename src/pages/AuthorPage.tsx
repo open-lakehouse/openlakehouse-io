@@ -41,7 +41,7 @@ const AuthorPage = () => {
         jsonLd={personLd}
       />
       <SiteHeader />
-      <main className="flex-1 container py-16 md:py-24 max-w-4xl">
+      <main id="main-content" tabIndex={-1} className="flex-1 container py-16 md:py-24 max-w-4xl">
         <div className="break-words">
           <div className="flex items-center gap-4 md:gap-5">
             {author.avatar && (

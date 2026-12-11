@@ -50,7 +50,7 @@ const Learn = () => (
       path="/learn"
     />
     <SiteHeader />
-    <main className="flex-1">
+    <main id="main-content" tabIndex={-1} className="flex-1">
       <section className="relative overflow-hidden bg-brand-gradient">
         <div className="container py-24 md:py-32 text-center max-w-4xl mx-auto animate-[fade-up_0.8s_ease-out]">
           <p className="text-sm font-medium uppercase tracking-widest text-white/80">Learn</p>

@@ -90,7 +90,7 @@ const OpenSourceDataEngineering = () => (
       jsonLd={[techArticleLd, faqLd, itemListLd, breadcrumbLd]}
     />
     <SiteHeader />
-    <main className="flex-1">
+    <main id="main-content" tabIndex={-1} className="flex-1">
       <section className="bg-brand-gradient text-primary-foreground">
         <div className="container py-20 md:py-28">
           <Link

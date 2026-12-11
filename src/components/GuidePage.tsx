@@ -85,7 +85,7 @@ export const GuidePage = ({ guide: g }: { guide: Guide }) => (
   <div className="flex min-h-screen flex-col">
     <Seo title={g.seoTitle} description={g.metaDescription} path={g.slug} type="article" suffix={false} jsonLd={guideJsonLd(g)} />
     <SiteHeader />
-    <main className="flex-1">
+    <main id="main-content" tabIndex={-1} className="flex-1">
       <section className="relative overflow-hidden bg-hero-gradient text-white">
         <div aria-hidden className="refarch-grid-bg pointer-events-none absolute inset-0 opacity-20" />
         <div className="container relative py-16 md:py-24">

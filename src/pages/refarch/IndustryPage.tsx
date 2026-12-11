@@ -25,7 +25,7 @@ const IndustryPage = () => {
     <div className="flex min-h-screen flex-col">
       <Seo title={title} description={ind.summary} path={industryPath(ind.slug)} type="article" jsonLd={industryJsonLd(ind)} />
       <SiteHeader />
-      <main className="flex-1">
+      <main id="main-content" tabIndex={-1} className="flex-1">
         <Hero eyebrow={`${ind.sector} · Industry lens`} title={title} sub={ind.summary} crumbs={[{ name: "Home", to: "/" }, { name: "Reference Architectures", to: "/reference-architectures" }, { name: ind.name }]} />
 
         <section id="board" className="scroll-mt-20 border-b border-border bg-muted/30 py-12 md:py-16">

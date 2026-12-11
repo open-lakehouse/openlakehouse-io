@@ -89,7 +89,7 @@ const SparkMatrixTable = () => (
   <div className="min-h-screen flex flex-col">
     <Seo title={TABLE_TITLE} description={TABLE_META_DESCRIPTION} path={TABLE_PATH} jsonLd={[datasetLd, breadcrumbLd]} />
     <SiteHeader />
-    <main className="flex-1">
+    <main id="main-content" tabIndex={-1} className="flex-1">
       <section className="bg-brand-gradient-ink text-white">
         <div className="container py-10 md:py-14">
           <Link to={SLUG} className="inline-flex items-center gap-1.5 text-sm text-white/90 hover:text-white mb-4">

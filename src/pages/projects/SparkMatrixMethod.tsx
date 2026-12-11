@@ -40,7 +40,7 @@ const SparkMatrixMethod = () => (
   <div className="min-h-screen flex flex-col">
     <Seo title={METHOD_TITLE} description={METHOD_META_DESCRIPTION} path={METHOD_PATH} jsonLd={[breadcrumbLd]} />
     <SiteHeader />
-    <main className="flex-1">
+    <main id="main-content" tabIndex={-1} className="flex-1">
       <section className="bg-brand-gradient text-primary-foreground">
         <div className="container py-10 md:py-14">
           <Link to={SLUG} className="inline-flex items-center gap-1.5 text-sm text-white/80 hover:text-white mb-4">

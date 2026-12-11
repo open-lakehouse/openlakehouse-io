@@ -96,7 +96,7 @@ const EpisodePage = () => {
         jsonLd={[episodeJsonLd(episode), breadcrumbJsonLd]}
       />
       <SiteHeader />
-      <main className="flex-1">
+      <main id="main-content" tabIndex={-1} className="flex-1">
         <article className="container max-w-3xl pb-24 pt-14 md:pt-20">
           <nav aria-label="Breadcrumb" className="mb-6 text-sm text-muted-foreground">
             <Link to="/" className="hover:text-foreground">Home</Link>

@@ -70,7 +70,7 @@ const PodcastIndex = () => {
         jsonLd={[seriesJsonLd, breadcrumbJsonLd]}
       />
       <SiteHeader />
-      <main className="flex-1">
+      <main id="main-content" tabIndex={-1} className="flex-1">
         <section className="relative isolate overflow-hidden pb-24 pt-14 md:pt-20">
           <div aria-hidden="true" className="bg-aurora pointer-events-none absolute inset-x-0 top-0 -z-10 h-[34rem]" />
           <div className="container max-w-4xl">

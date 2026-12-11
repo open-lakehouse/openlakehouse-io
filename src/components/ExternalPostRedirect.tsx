@@ -28,7 +28,7 @@ export const ExternalPostRedirect = ({ post }: { post: Post }) => {
         noindex
       />
       <SiteHeader />
-      <main className="flex-1 container py-24 text-center">
+      <main id="main-content" tabIndex={-1} className="flex-1 container py-24 text-center">
         <p className="text-muted-foreground">
           This post lives on {externalLabel(post)}.{" "}
           <a href={target} className="text-primary hover:underline">
