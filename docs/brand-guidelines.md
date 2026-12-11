@@ -156,6 +156,52 @@ a JPEG with a baked checkerboard, so the extraction script flood-fills its
 background into real transparency. An optional third argument extracts and
 archives the cleaner replacement pine used by the current hero composition.
 
+## Primitives
+
+Shared building blocks for page sections live in
+[`src/components/site/`](../src/components/site). Use them instead of
+re-typing the markup so every section reads as one system.
+
+- **Section shell** — `<section id="…" aria-labelledby="…-heading">` with
+  `container py-20 md:py-24`. Alternate plain sections with tinted bands
+  (`border-t border-border/40 bg-secondary/40`) or dark bands
+  (`bg-hero-gradient text-white`); avoid two dark bands in a row.
+- **`SectionHeader`** — eyebrow (small caps, `text-primary`), H2
+  (`text-3xl md:text-5xl font-semibold tracking-tight`), optional lede
+  (`text-lg text-muted-foreground`) and optional right-aligned `action`.
+  Pass `tone="inverse"` on `bg-hero-gradient` bands (eyebrow `green-300`, white
+  title). Pass `titleId` matching the section's `aria-labelledby`.
+- **`ArrowLink`** — the standard text call to action: `text-primary`,
+  `ArrowRight` icon, gap widens on hover. Use it for "See all" and "Read the
+  guide" links.
+- **Card** — `rounded-2xl border border-border bg-card p-6 shadow-card
+  hover:shadow-glow hover:-translate-y-0.5 transition-all`.
+- **Buttons** — primary `rounded-lg bg-primary text-primary-foreground`;
+  secondary `rounded-lg border border-border hover:border-primary`. On the
+  hero, buttons are pill-shaped (`rounded-full`).
+- **Type scale** — page H1 `text-5xl md:text-6xl lg:text-7xl`, section H2
+  `text-3xl md:text-5xl`, card title `text-lg font-semibold`, eyebrow
+  `text-sm uppercase tracking-widest`, metadata `text-xs uppercase
+  tracking-widest`.
+
+## Generated assets
+
+Images made for the site (thumbnails, hero layers, sprites, social cards, game
+art) should match the hero scene:
+
+- Cozy, isometric pixel art of the lake: pines, bushes, a wooden dock and the
+  lakehouse cabin, with soft drifting clouds. Keep outlines crisp, with no
+  blur or photographic texture.
+- Draw from the palette ramps above: Blue for water and sky, Green for land
+  and foliage, Yellow for warm highlights (windows, flowers), Navy for
+  shadows and ink. Don't introduce new hues.
+- Use transparent PNGs for layers and sprites, and let the page supply the
+  background so assets work in light and dark mode.
+- Reuse the extraction and layering pipeline in
+  [`scripts/make-hero-sprites.py`](../scripts/make-hero-sprites.py) and
+  [`scripts/make-hero-layers.py`](../scripts/make-hero-layers.py) rather than
+  hand-cropping.
+
 ## Do / don't
 
 - Do use semantic tokens first, ramps second; keep light + dark parity.

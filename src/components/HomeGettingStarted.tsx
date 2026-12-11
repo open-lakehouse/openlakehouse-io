@@ -1,26 +1,19 @@
 import { Link } from "react-router-dom";
 import { Clock, ArrowRight } from "lucide-react";
+import { ArrowLink } from "@/components/site/ArrowLink";
+import { SectionHeader } from "@/components/site/SectionHeader";
 import { gettingStartedTopics } from "@/pages/learn/GettingStarted";
 
 export const HomeGettingStarted = () => (
   <section id="getting-started" aria-labelledby="home-getting-started-heading" className="container py-20 md:py-24">
-    <div className="flex items-end justify-between gap-6 flex-wrap mb-8">
-      <div className="max-w-2xl">
-        <p className="text-sm font-medium uppercase tracking-widest text-primary">Getting Started</p>
-        <h2 id="home-getting-started-heading" className="mt-3 text-3xl md:text-5xl font-semibold tracking-tight">
-          Five-minute intros to the core projects.
-        </h2>
-        <p className="mt-4 text-muted-foreground text-lg leading-relaxed">
-          Short, education-first guides — the mental model you need before going deeper.
-        </p>
-      </div>
-      <Link
-        to="/learn/getting-started"
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:gap-2.5 transition-all"
-      >
-        See all <ArrowRight className="h-4 w-4" />
-      </Link>
-    </div>
+    <SectionHeader
+      className="mb-8"
+      eyebrow="Getting Started"
+      title="Five-minute intros to the core projects."
+      titleId="home-getting-started-heading"
+      description="Short, education-first guides — the mental model you need before going deeper."
+      action={<ArrowLink to="/learn/getting-started">See all</ArrowLink>}
+    />
     <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
       {gettingStartedTopics.map((t) => (
         <Link
