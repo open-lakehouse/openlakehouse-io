@@ -9,6 +9,7 @@ import { ThemeProvider } from "@/components/ThemeProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppRoutes, prerenderRoutes } from "./AppRoutes";
 import { SparkMatrix, SparkMatrixFaq, SparkMatrixMethod, SparkMatrixTable } from "./lazyPages";
+import { preloadAllPostBodies } from "./content/content";
 
 // Lazy pages render their Suspense fallback unless loaded first.
 // scripts/prerender.mjs awaits this before rendering anything.
@@ -17,6 +18,7 @@ export const ready = Promise.all([
   SparkMatrixTable.preload(),
   SparkMatrixMethod.preload(),
   SparkMatrixFaq.preload(),
+  preloadAllPostBodies(),
 ]);
 
 export const routes = prerenderRoutes();

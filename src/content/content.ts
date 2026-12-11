@@ -1,4 +1,8 @@
 import type { ComponentType } from "react";
+import { lazyWithPreload } from "@/lib/lazyWithPreload";
+// Frontmatter only, so the entry chunk does not carry every post body (see
+// scripts/vite-post-frontmatter.ts).
+import postFrontmatter from "virtual:post-frontmatter";
 import thumbIceberg from "@/assets/blog-iceberg.jpg";
 import thumbDelta from "@/assets/blog-delta.jpg";
 import thumbAgentic from "@/assets/blog-agentic.jpg";
@@ -14,7 +18,8 @@ type MdxModule = {
   frontmatter?: Record<string, any>;
 };
 
-const postMods = import.meta.glob("./posts/**/*.mdx", { eager: true }) as Record<string, MdxModule>;
+const postBodyLoaders = import.meta.glob("./posts/**/*.mdx") as Record<string, () => Promise<MdxModule>>;
+const postBodyPreloads = new Map<string, () => Promise<unknown>>();
 const authorMods = import.meta.glob("./authors/*.mdx", { eager: true }) as Record<string, MdxModule>;
 const seriesMods = import.meta.glob("./series/*.mdx", { eager: true }) as Record<string, MdxModule>;
 const thumbMods = import.meta.glob("./posts/**/thumbnail.{png,jpg,jpeg,webp,avif}", {
@@ -105,12 +110,12 @@ function parseAuthors(): Record<string, Author> {
 
 function parsePosts(): Post[] {
   const posts: Post[] = [];
-  for (const path of Object.keys(postMods)) {
+  for (const path of Object.keys(postFrontmatter)) {
     const parts = path.replace(/^\.\/posts\//, "").split("/");
     const category = parts[0];
     const file = parts[parts.length - 1].replace(/\.mdx$/, "");
     const slug = file === "index" && parts.length >= 3 ? parts[parts.length - 2] : file;
-    const data = postMods[path].frontmatter ?? {};
+    const data = postFrontmatter[path] ?? {};
     const dir = path.substring(0, path.lastIndexOf("/"));
     const colocatedThumb = Object.keys(thumbMods).find((p) => p.startsWith(dir + "/"));
     const authorList: string[] = Array.isArray(data.authors)
@@ -123,6 +128,8 @@ function parsePosts(): Post[] {
       : ["blog"]; // default: legacy posts go to blog
     const status: Status = (data.status as Status) ?? "published";
     if (status === "draft") continue;
+    const body = lazyWithPreload(postBodyLoaders[path], null);
+    postBodyPreloads.set(`${category}/${slug}`, body.preload);
     posts.push({
       slug,
       category,
@@ -146,7 +153,7 @@ function parsePosts(): Post[] {
       series: data.series ? String(data.series) : undefined,
       seriesPart: Number.isInteger(data.seriesPart) ? data.seriesPart : undefined,
       raw: "",
-      Component: postMods[path].default,
+      Component: body,
     });
   }
   return posts.sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -169,6 +176,12 @@ function parseSeries(): Record<string, Series> {
 export const authors = parseAuthors();
 export const allSeries = parseSeries();
 export const allPosts = parsePosts();
+
+/** Loads one post's body chunk; resolves at once if it is already loaded. */
+export const preloadPostBody = (p: Post) => postBodyPreloads.get(`${p.category}/${p.slug}`)?.() ?? Promise.resolve();
+
+/** Every body chunk, for the build-time prerender (renderToString is synchronous). */
+export const preloadAllPostBodies = () => Promise.all(allPosts.map(preloadPostBody));
 
 const onSurface = (p: Post, s: Surface) => p.include.includes(s) && p.status === "published";
 

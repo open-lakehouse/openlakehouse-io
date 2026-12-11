@@ -10,6 +10,7 @@ import rehypeAutolinkHeadings from "rehype-autolink-headings";
 import rehypePrettyCode from "rehype-pretty-code";
 import { componentTagger } from "lovable-tagger";
 import { postMarkdownPlugin } from "./scripts/vite-post-markdown";
+import { postFrontmatterPlugin } from "./scripts/vite-post-frontmatter";
 import remarkMermaid from "./scripts/remark-mermaid.mjs";
 
 // https://vitejs.dev/config/
@@ -22,6 +23,7 @@ export default defineConfig(({ mode }) => ({
     },
   },
   plugins: [
+    postFrontmatterPlugin(),
     { enforce: "pre", ...mdx({
       jsxRuntime: "automatic",
       development: mode === "development",

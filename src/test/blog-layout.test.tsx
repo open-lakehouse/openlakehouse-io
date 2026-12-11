@@ -7,7 +7,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { createElement, type ReactElement } from "react";
 
-import { allPosts, posts, postsByCategory, relatedPosts, type Post } from "@/content/content";
+import { allPosts, posts, postsByCategory, preloadPostBody, relatedPosts, type Post } from "@/content/content";
 import { BlogIndex } from "@/components/blog/BlogIndex";
 import { PostLayout } from "@/components/PostLayout";
 
@@ -68,6 +68,9 @@ describe("blog index", () => {
 
 describe("post layout", () => {
   const post = allPosts.find((p) => p.category === "delta-lake" && p.slug === "delta-catalog-managed-tables")!;
+
+  // Bodies are lazy chunks; the layout renders a body synchronously only once it has loaded.
+  beforeAll(() => preloadPostBody(post));
 
   it("builds the table of contents from the article's h2 headings", () => {
     const { container } = renderIn(createElement(PostLayout, { post, surface: "blog" }));
