@@ -1,4 +1,4 @@
-import { useParams, Navigate } from "react-router-dom";
+import { Link, useParams, Navigate } from "react-router-dom";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { MdxProvider } from "@/components/MdxProvider";
@@ -6,6 +6,7 @@ import { Seo } from "@/components/Seo";
 import { PostCardLink } from "@/components/PostCardLink";
 import { getAuthor, postsByAuthor, formatCategory, externalLabel } from "@/content/content";
 import { canonicalUrl } from "@/lib/seo";
+import { SHOW, episodeTitle, episodePath, episodesHostedBy, formatEpisodeDate } from "@/content/podcast";
 
 const AuthorPage = () => {
   const { slug } = useParams();
@@ -14,6 +15,7 @@ const AuthorPage = () => {
 
   const Bio = author.Component;
   const list = postsByAuthor(author.slug);
+  const hosted = episodesHostedBy(author.slug);
 
   const sameAs: string[] = [];
   if (author.twitter) sameAs.push(`https://x.com/${author.twitter}`);
@@ -90,6 +92,25 @@ const AuthorPage = () => {
             {list.length === 0 && <p className="text-muted-foreground">No posts yet.</p>}
           </div>
         </section>
+
+        {hosted.length > 0 && (
+          <section className="mt-16">
+            <h2 className="text-2xl font-semibold tracking-tight mb-2">Episodes hosted by {author.name}</h2>
+            <p className="text-sm text-muted-foreground mb-6">{SHOW.title}, hosted by {SHOW.hostNames.join(" and ")}.</p>
+            <div className="grid gap-4">
+              {hosted.map((e) => (
+                <Link
+                  key={e.slug}
+                  to={episodePath(e)}
+                  className="group flex items-baseline justify-between gap-4 border-b border-border py-4 hover:text-primary transition-colors"
+                >
+                  <span className="font-medium">{episodeTitle(e)}</span>
+                  <span className="text-xs text-muted-foreground whitespace-nowrap">{formatEpisodeDate(e.date)}</span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
       </main>
       <SiteFooter />
     </div>
