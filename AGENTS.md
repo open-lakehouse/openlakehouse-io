@@ -72,6 +72,11 @@ When a post republishes another site's content:
 - `.agents/skills/import-substack-post/SKILL.md` — republish a Substack
   article as an MDX blog post with its images and original-source
   attribution, then finalize it.
+- `.agents/skills/podcast-episode/SKILL.md` — turn a This Week in Open
+  Lakehouse transcript into an episode: normalize it (speaker layout, correct
+  project and people names via `bun run podcast:transcript`), write the title
+  and description in the show's house style, and build the `/podcast` episode
+  page (transcript file and write-up).
 - `.agents/skills/update-lockfiles/SKILL.md` — update both lockfiles after a
   dependency change, strip proxy URLs, and verify the npm install Vercel runs.
 

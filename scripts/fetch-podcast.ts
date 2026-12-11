@@ -107,20 +107,36 @@ export const slugify = (title: string) =>
     )
     .s.replace(/-(and|or|the|w|of|a)$/, "");
 
-const CORRECTIONS: [RegExp, string][] = (
+const CORRECTIONS: { pattern: string; re: RegExp; to: string }[] = (
   JSON.parse(readFileSync(resolve(OUT_DIR, "transcript-corrections.json"), "utf8")).corrections as [string, string][]
-).map(([re, to]) => [new RegExp(`\\b(?:${re})\\b`, "gi"), to]);
+).map(([pattern, to]) => ({ pattern, re: new RegExp(`\\b(?:${pattern})\\b`, "gi"), to }));
+
+/** One correction that changed the text: its pattern, replacement, and how many times it fired. */
+export type CorrectionHit = { pattern: string; to: string; count: number };
 
 /**
  * Fix what the transcription service mishears: the show's own name ("Open
  * Lake House") plus the project and people names in transcript-corrections.json.
- * Idempotent, so it runs over every transcript on every fetch.
+ * Idempotent, so it runs over every transcript on every fetch. `hits` lists the
+ * rules that changed something (a match already spelled right isn't counted).
  */
-export const cleanTranscript = (t: string) => {
-  let out = t.replace(/\r\n/g, "\n").replace(/\blake ?house(s?)\b/gi, (m, s) => (m[0] === "L" ? `Lakehouse${s}` : `lakehouse${s}`));
-  for (const [re, to] of CORRECTIONS) out = out.replace(re, to);
-  return out.trim() + "\n";
+export const cleanTranscriptReport = (t: string) => {
+  const hits = new Map<string, CorrectionHit>();
+  const record = (pattern: string, from: string, to: string) => {
+    if (from === to) return to;
+    const h = hits.get(pattern) ?? { pattern, to, count: 0 };
+    h.count++;
+    hits.set(pattern, h);
+    return to;
+  };
+  let out = t
+    .replace(/\r\n/g, "\n")
+    .replace(/\blake ?house(s?)\b/gi, (m, s) => record("lake ?house", m, m[0] === "L" ? `Lakehouse${s}` : `lakehouse${s}`));
+  for (const { pattern, re, to } of CORRECTIONS) out = out.replace(re, (m) => record(pattern, m, to));
+  return { text: out.trim() + "\n", hits: [...hits.values()] };
 };
+
+export const cleanTranscript = (t: string) => cleanTranscriptReport(t).text;
 
 export function parseFeed(xml: string, pinned: Map<string, string>): Omit<Episode, "hasTranscript">[] {
   const items = xml.split("<item>").slice(1).map((s) => s.split("</item>")[0]);
