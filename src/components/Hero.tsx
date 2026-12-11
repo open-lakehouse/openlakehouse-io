@@ -7,6 +7,7 @@ import {
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { WaterRipples } from "./hero/waterRipples";
+import { FishingHotspot } from "./play/FishingHotspot";
 import {
   drawShorelineWaves,
   type ShorelineWaveLayout,
@@ -585,6 +586,9 @@ export const Hero = () => {
           }}
         />
       </div>
+
+      {/* Easter egg: the dock is a way into /play. */}
+      <FishingHotspot ready={ready} />
 
       {/* Gentle bottom fade into the marquee below */}
       <div

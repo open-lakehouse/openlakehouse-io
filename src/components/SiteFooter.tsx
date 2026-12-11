@@ -188,6 +188,7 @@ export const SiteFooter = () => {
           </div>
           <div className="flex flex-col md:items-end gap-2">
             <p className="text-xs text-muted-foreground">Vendor-neutral · Open standards · Community-driven</p>
+            <Link to="/play" className="text-xs text-muted-foreground hover:text-foreground transition-colors">Go fishing</Link>
             <a
               href="https://en.wikipedia.org/wiki/Databricks"
               target="_blank"
