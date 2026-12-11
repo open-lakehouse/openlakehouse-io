@@ -589,14 +589,14 @@ export const Hero = () => {
       />
 
       <div
-        className="container relative min-w-0 pointer-events-none py-8 md:py-16"
+        className="container relative min-w-0 self-start pointer-events-none pt-8 pb-20 md:pt-12 md:pb-24"
         style={{ zIndex: 20 }}
       >
-        <div className="hero-copy-shadow relative min-w-0 max-w-2xl text-center animate-[fade-up_0.8s_ease-out] min-[500px]:text-left">
-          <h1 className="relative text-balance text-4xl md:text-5xl lg:text-6xl font-semibold tracking-tight text-white leading-[1.03] drop-shadow-[0_4px_24px_rgba(0,0,0,0.5)]">
+        <div className="hero-copy-shadow relative min-w-0 max-w-2xl text-center xl:max-w-3xl animate-[fade-up_0.8s_ease-out] min-[500px]:text-left">
+          <h1 className="relative text-balance text-4xl md:text-5xl xl:text-6xl font-semibold tracking-tight text-white leading-[1.03] drop-shadow-[0_4px_24px_rgba(0,0,0,0.5)]">
             Come build the open lakehouse with us.
           </h1>
-          <p className="relative mx-auto mt-8 hidden max-w-xl text-xl leading-relaxed text-white/90 drop-shadow-[0_2px_12px_rgba(0,0,0,0.5)] min-[500px]:mx-0 min-[500px]:block lg:text-xl">
+          <p className="relative mx-auto mt-8 hidden max-w-xl lg:mt-14 text-xl leading-relaxed text-white/90 drop-shadow-[0_2px_12px_rgba(0,0,0,0.5)] min-[500px]:mx-0 min-[500px]:block lg:text-xl">
             A free, community-run hub: a weekly podcast, meetups around the world, and guides
             written by the people who maintain the projects.
           </p>

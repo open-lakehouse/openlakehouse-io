@@ -13,6 +13,8 @@ import {
   TITLE as SPARK_TITLE,
 } from "@/content/spark-masterclass";
 
+const SPARK_BANNER_SRC = "/assets/masterclasses/spark-masterclass.jpg";
+
 const sparkChapterCount = SPARK_PARTS.reduce((total, part) => total + part.chapters.length, 0);
 const sparkHighlights = SPARK_PARTS.slice(1, 9).map((part) => part.title);
 
@@ -67,29 +69,15 @@ export const HomeMasterclasses = () => (
       </article>
 
       <article className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card">
-        <div className="relative flex aspect-[1024/434] w-full flex-col justify-end overflow-hidden bg-hero-gradient p-6 text-white">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-blue-500/30 blur-3xl"
-          />
-          <div className="relative flex items-end gap-6">
-            <div>
-              <p className="text-5xl font-bold tracking-tight md:text-6xl">{sparkChapterCount}</p>
-              <p className="text-sm text-white/70">chapters</p>
-            </div>
-            <div>
-              <p className="text-5xl font-bold tracking-tight md:text-6xl">{SPARK_PARTS.length}</p>
-              <p className="text-sm text-white/70">parts</p>
-            </div>
-            <div>
-              <p className="text-5xl font-bold tracking-tight md:text-6xl">{SPARK_VERSION}</p>
-              <p className="text-sm text-white/70">Apache Spark</p>
-            </div>
-          </div>
-        </div>
+        <img
+          src={SPARK_BANNER_SRC}
+          alt="Pixel-art Apache Spark Masterclass: a factory with a glowing Spark star, pipelines and robots processing data cubes"
+          loading="lazy"
+          className="aspect-[1024/434] w-full object-cover object-[50%_8%]"
+        />
         <div className="flex flex-1 flex-col p-6">
           <p className="text-xs font-semibold uppercase tracking-widest text-primary">
-            Online book · runnable code and saved output
+            {sparkChapterCount} chapters · {SPARK_PARTS.length} parts · Apache Spark {SPARK_VERSION}
           </p>
           <h3 className="mt-2 text-2xl font-semibold tracking-tight">{SPARK_TITLE}</h3>
           <p className="text-sm font-medium text-muted-foreground">{SPARK_TAGLINE}</p>

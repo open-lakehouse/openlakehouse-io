@@ -19,7 +19,7 @@ const pillClass = "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-
 export const HomeThisWeek = () => (
   <section
     aria-label="This week in the community"
-    className="container relative z-20 grid gap-4 pt-10 md:grid-cols-3"
+    className="container relative z-20 -mt-12 grid gap-4 md:-mt-16 md:grid-cols-3"
   >
     {latestEpisode && (
       <article className={cardClass}>
