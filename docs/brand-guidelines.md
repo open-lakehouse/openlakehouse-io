@@ -186,6 +186,13 @@ re-typing the markup so every section reads as one system.
 
 ## Generated assets
 
+Social cards (`public/og/`, 1200x630) are the `og:image` fallback for pages
+without their own image. Render one with
+`python scripts/blog/images.py social-card <name> --title "..." --category <slug>`
+(Pillow and Chrome, as for `title-card`). When you add a blog or learn category
+hub, render its card and add its path to `PATH_SOCIAL_CARDS` in
+[`src/lib/seo.ts`](../src/lib/seo.ts); otherwise it uses its section's card.
+
 Images made for the site (hero layers, sprites, course banners, social cards,
 game art) should match the hero scene. Blog thumbnails have their own size,
 crop and prompt rules in [Blog thumbnails](#blog-thumbnails) below.
