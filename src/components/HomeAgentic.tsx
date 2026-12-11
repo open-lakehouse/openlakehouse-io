@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { SectionHeader } from "@/components/site/SectionHeader";
 import { ArrowRight, Bot, ShieldCheck, Workflow } from "lucide-react";
 
 /** Homepage: the agentic lakehouse and agentic data engineering, linked up front. */
@@ -6,16 +7,12 @@ export const HomeAgentic = () => (
   <section id="agentic-lakehouse" aria-labelledby="home-agentic-heading" className="container py-20 md:py-24">
     <div className="grid gap-10 lg:grid-cols-[1.1fr_1fr] lg:items-center">
       <div>
-        <p className="text-sm font-medium uppercase tracking-widest text-primary">The agentic lakehouse</p>
-        <h2 id="home-agentic-heading" className="mt-3 text-3xl font-semibold tracking-tight md:text-5xl">
-          A lakehouse AI agents can work in, safely.
-        </h2>
-        <p className="mt-4 text-lg leading-relaxed text-muted-foreground">
-          An agentic lakehouse gives AI agents open tables, a catalog that tells them what exists and what they may touch,
-          tools over the Model Context Protocol, and declarative pipelines the platform checks before anything runs.
-          Agentic data engineering is the practice built on it: agents write and run pipelines, and policies, sandboxes
-          and dry runs decide what they are allowed to do.
-        </p>
+        <SectionHeader
+          eyebrow="The agentic lakehouse"
+          title="A lakehouse AI agents can work in, safely."
+          titleId="home-agentic-heading"
+          description="An agentic lakehouse gives AI agents open tables, a catalog that tells them what exists and what they may touch, tools over the Model Context Protocol, and declarative pipelines the platform checks before anything runs. Agentic data engineering is the practice built on it: agents write and run pipelines, and policies, sandboxes and dry runs decide what they are allowed to do."
+        />
         <div className="mt-6 flex flex-wrap gap-3">
           <Link to="/agentic-lakehouse" className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-3 font-semibold text-primary-foreground hover:opacity-90">
             What is an agentic lakehouse? <ArrowRight className="h-4 w-4" />

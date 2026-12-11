@@ -26,9 +26,10 @@ related work:
 
 - [`docs/brand-guidelines.md`](docs/brand-guidelines.md) — the visual identity
   source of truth: color palette (Green primary, Blue accent, Yellow highlight,
-  Navy ink), semantic tokens, gradients, logo, favicon, and the blog thumbnail
-  standard and house style. Read this before any color, theming, branding, or
-  thumbnail change; use tokens, never hardcoded hex.
+  Navy ink), semantic tokens, gradients, logo, favicon, section primitives
+  (`src/components/site/`), the style for generated assets, and the blog
+  thumbnail standard and house style. Read this before any color, theming,
+  branding, new-section, or thumbnail change; use tokens, never hardcoded hex.
 - [`docs/reference-architectures.md`](docs/reference-architectures.md): the
   `/reference-architectures` section: content rules (public repos only,
   pinned versions, cited numbers), how to add an architecture, and the

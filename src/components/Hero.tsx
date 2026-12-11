@@ -4,6 +4,8 @@ import {
   useState,
   type CSSProperties,
 } from "react";
+import { Link } from "react-router-dom";
+import { ArrowRight } from "lucide-react";
 import { WaterRipples } from "./hero/waterRipples";
 import {
   drawShorelineWaves,
@@ -27,6 +29,13 @@ const FOREGROUND_SRC = "/assets/hero-lakehouse-foreground.png";
 const FLOWER_BUSH_SRC = "/assets/hero-sprite-flower-bush.png";
 const TREE_SRC = "/assets/hero-sprite-pine-clean.png";
 
+// The horizon's distance from the top of the hero, in CSS. getSceneLayout centres a
+// scene of width W = min(width, SCENE_MAX_W) vertically, so the horizon sits at
+// H/2 + W * (HORIZON_Y - SCENE_H / 2) / SCENE_W. Computing it in CSS keeps the
+// prerendered copy aligned with the water before any script runs.
+const HORIZON_OFFSET_PER_WIDTH = (HORIZON_Y - SCENE_H / 2) / SCENE_W;
+const HERO_HORIZON_CSS = `calc(var(--hero-h) / 2 + min(100vw, ${SCENE_MAX_W}px) * ${HORIZON_OFFSET_PER_WIDTH})`;
+
 interface HeroCloud {
   id: string;
   src: string;
@@ -39,38 +48,40 @@ interface HeroCloud {
 }
 
 // Tweak these values to change each cloud's path and pace independently.
+// Each cloud sweeps from `left - travel` to `left + travel`; keep that whole path
+// right of the headline so no cloud drifts behind the text.
 const HERO_CLOUDS: readonly HeroCloud[] = [
   {
-    id: "small-center",
+    id: "small-high",
     src: SMALL_CLOUD_SRC,
-    left: "35%",
-    top: "19%",
-    width: "clamp(82px, 12vw, 145px)",
-    duration: "105s",
-    delay: "-24s",
-    travel: "22vw",
+    left: "84%",
+    top: "5%",
+    width: "clamp(70px, 9vw, 115px)",
+    duration: "122s",
+    delay: "-63s",
+    travel: "7vw",
   },
   {
     id: "large-right",
     src: LARGE_CLOUD_SRC,
-    left: "58%",
-    top: "9%",
+    left: "70%",
+    top: "10%",
     width: "clamp(130px, 18vw, 220px)",
     duration: "138s",
     delay: "-76s",
-    travel: "28vw",
+    travel: "9vw",
   },
   {
-    id: "small-left",
+    id: "small-low",
     src: SMALL_CLOUD_SRC,
-    left: "10%",
-    top: "8%",
-    width: "clamp(70px, 9vw, 115px)",
-    duration: "122s",
-    delay: "-63s",
-    travel: "16vw",
+    left: "66%",
+    top: "30%",
+    width: "clamp(82px, 12vw, 145px)",
+    duration: "105s",
+    delay: "-24s",
+    travel: "5vw",
   },
-];
+]
 
 interface HeroTree {
   id: string;
@@ -464,7 +475,7 @@ export const Hero = () => {
   return (
     <section
       ref={sectionRef}
-      className="relative flex h-[clamp(340px,55svh,460px)] items-center overflow-hidden bg-[hsl(var(--navy-900))] md:h-[clamp(440px,60svh,600px)]"
+      className="relative flex h-[var(--hero-h)] items-center overflow-hidden bg-[hsl(var(--navy-900))] [--hero-h:clamp(340px,55svh,460px)] md:[--hero-h:clamp(440px,60svh,600px)]"
     >
       {/* Responsive sky, water texture, and interactive ripples */}
       <canvas
@@ -586,27 +597,56 @@ export const Hero = () => {
         }}
       />
 
+      {/* Scrims keep the white copy readable over the bright sky and the cabin art:
+          from the top on phones (copy is centered over the art), from the left above that. */}
       <div
-        className="container relative min-w-0 pointer-events-none py-8 md:py-16"
-        style={{ zIndex: 20 }}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 min-[500px]:hidden"
+        style={{
+          zIndex: 15,
+          background:
+            "linear-gradient(180deg, hsl(var(--navy-900) / 0.45) 0%, hsl(var(--navy-900) / 0.2) 55%, transparent 85%)",
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 hidden min-[500px]:block"
+        style={{
+          zIndex: 15,
+          background:
+            "linear-gradient(90deg, hsl(var(--navy-900) / 0.32) 0%, hsl(var(--navy-900) / 0.14) 40%, transparent 60%)",
+        }}
+      />
+
+      <div
+        className="container relative min-w-0 self-start pointer-events-none pt-8 pb-20 min-[500px]:pt-0 md:pb-24"
+        style={{ zIndex: 20, "--hero-horizon": HERO_HORIZON_CSS } as CSSProperties}
       >
-        <div className="hero-copy-shadow relative min-w-0 max-w-2xl text-center animate-[fade-up_0.8s_ease-out] min-[500px]:text-left">
-          <h1 className="relative text-5xl md:text-6xl lg:text-7xl font-semibold tracking-tight text-white leading-[1.03] drop-shadow-[0_4px_24px_rgba(0,0,0,0.5)]">
-            What is the Open<br /> Lakehouse?
-          </h1>
-          <p className="relative mx-auto mt-8 hidden max-w-xl text-xl leading-relaxed text-white/90 drop-shadow-[0_2px_12px_rgba(0,0,0,0.5)] min-[500px]:mx-0 min-[500px]:block lg:text-xl">
-            <span className="min-[800px]:hidden">
-              Your data, in open formats, on storage
-              <br />
-              you control, readable by any engine
-              <br />
-              you choose, today and ten years from now.
-            </span>
-            <span className="hidden min-[800px]:inline">
-              Your data, in open formats, on storage you control, readable by any
-              engine you choose, today and ten years from now.
-            </span>
+        <div className="hero-copy-shadow relative min-w-0 max-w-2xl text-center xl:max-w-3xl animate-[fade-up_0.8s_ease-out] min-[500px]:text-left">
+          {/* Sky above the horizon for the headline, water below it for the rest. */}
+          <div className="min-[500px]:flex min-[500px]:min-h-[var(--hero-horizon)] min-[500px]:flex-col min-[500px]:justify-end min-[500px]:pb-5">
+            <h1 className="relative text-balance text-4xl md:text-5xl xl:text-6xl font-semibold tracking-tight text-white leading-[1.03]">
+              Come build the open lakehouse with us.
+            </h1>
+          </div>
+          <p className="relative mx-auto mt-8 hidden max-w-xl text-xl min-[500px]:mt-7 leading-relaxed text-white min-[500px]:mx-0 min-[500px]:block lg:text-xl">
+            A free, community-run hub: a weekly podcast, meetups around the world, and guides
+            written by the people who maintain the projects.
           </p>
+          <div className="pointer-events-auto relative mt-8 flex flex-wrap justify-center gap-3 min-[500px]:justify-start">
+            <Link
+              to="/community"
+              className="inline-flex items-center gap-1.5 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-lg transition-all hover:gap-2.5 hover:bg-primary/90"
+            >
+              Join the community <ArrowRight aria-hidden="true" className="h-4 w-4" />
+            </Link>
+            <Link
+              to="/learn"
+              className="inline-flex items-center rounded-full border border-white/60 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white backdrop-blur transition-colors hover:bg-white/20"
+            >
+              Start learning
+            </Link>
+          </div>
         </div>
       </div>
     </section>

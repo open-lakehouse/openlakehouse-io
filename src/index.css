@@ -236,10 +236,13 @@
     box-shadow: var(--shadow-card);
   }
 
-  .hero-copy-shadow {
-    filter:
-      drop-shadow(0 3px 8px hsl(var(--blue-900) / 0.4))
-      drop-shadow(0 10px 22px hsl(var(--blue-900) / 0.4));
+  /* A hard, offset shadow like the hero's pixel art, instead of a blur halo. */
+  .hero-copy-shadow h1 {
+    text-shadow: 0.05em 0.05em 0 hsl(var(--navy-900) / 0.55);
+  }
+
+  .hero-copy-shadow p {
+    text-shadow: 0 1px 0 hsl(var(--navy-900) / 0.6), 0 2px 6px hsl(var(--navy-900) / 0.45);
   }
 
   /* Architectural-drawing hatch used for cross-cutting "wall" layers. */
