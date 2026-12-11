@@ -13,7 +13,7 @@ import { Seo } from "@/components/Seo";
 import { organizationJsonLd, websiteJsonLd, SITE_DESCRIPTION } from "@/lib/seo";
 import { HomeThisWeek } from "@/components/HomeThisWeek";
 import { HomeMeetups } from "@/components/HomeMeetups";
-import { HomeGettingStarted } from "@/components/HomeGettingStarted";
+import { HomeMasterclasses } from "@/components/HomeMasterclasses";
 import { HomeOpenSourceDataEngineering } from "@/components/HomeOpenSourceDataEngineering";
 
 const Index = () => (
@@ -32,7 +32,7 @@ const Index = () => (
       <HomeMeetups />
       <PodcastSection />
       <LogoMarquee />
-      <HomeGettingStarted />
+      <HomeMasterclasses />
       <Technologies />
       <HomeOpenSourceDataEngineering />
       <HomeAgentic />
