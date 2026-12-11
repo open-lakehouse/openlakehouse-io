@@ -41,38 +41,40 @@ interface HeroCloud {
 }
 
 // Tweak these values to change each cloud's path and pace independently.
+// Each cloud sweeps from `left - travel` to `left + travel`; keep that whole path
+// right of the headline so no cloud drifts behind the text.
 const HERO_CLOUDS: readonly HeroCloud[] = [
   {
-    id: "small-center",
+    id: "small-high",
     src: SMALL_CLOUD_SRC,
-    left: "35%",
-    top: "19%",
-    width: "clamp(82px, 12vw, 145px)",
-    duration: "105s",
-    delay: "-24s",
-    travel: "22vw",
+    left: "84%",
+    top: "5%",
+    width: "clamp(70px, 9vw, 115px)",
+    duration: "122s",
+    delay: "-63s",
+    travel: "7vw",
   },
   {
     id: "large-right",
     src: LARGE_CLOUD_SRC,
-    left: "58%",
-    top: "9%",
+    left: "70%",
+    top: "10%",
     width: "clamp(130px, 18vw, 220px)",
     duration: "138s",
     delay: "-76s",
-    travel: "28vw",
+    travel: "9vw",
   },
   {
-    id: "small-left",
+    id: "small-low",
     src: SMALL_CLOUD_SRC,
-    left: "10%",
-    top: "8%",
-    width: "clamp(70px, 9vw, 115px)",
-    duration: "122s",
-    delay: "-63s",
-    travel: "16vw",
+    left: "66%",
+    top: "30%",
+    width: "clamp(82px, 12vw, 145px)",
+    duration: "105s",
+    delay: "-24s",
+    travel: "5vw",
   },
-];
+]
 
 interface HeroTree {
   id: string;
@@ -596,7 +598,7 @@ export const Hero = () => {
         style={{
           zIndex: 15,
           background:
-            "linear-gradient(180deg, hsl(var(--navy-900) / 0.55) 0%, hsl(var(--navy-900) / 0.3) 55%, transparent 85%)",
+            "linear-gradient(180deg, hsl(var(--navy-900) / 0.45) 0%, hsl(var(--navy-900) / 0.2) 55%, transparent 85%)",
         }}
       />
       <div
@@ -605,7 +607,7 @@ export const Hero = () => {
         style={{
           zIndex: 15,
           background:
-            "linear-gradient(90deg, hsl(var(--navy-900) / 0.55) 0%, hsl(var(--navy-900) / 0.3) 40%, transparent 65%)",
+            "linear-gradient(90deg, hsl(var(--navy-900) / 0.32) 0%, hsl(var(--navy-900) / 0.14) 40%, transparent 60%)",
         }}
       />
 
@@ -614,10 +616,10 @@ export const Hero = () => {
         style={{ zIndex: 20 }}
       >
         <div className="hero-copy-shadow relative min-w-0 max-w-2xl text-center xl:max-w-3xl animate-[fade-up_0.8s_ease-out] min-[500px]:text-left">
-          <h1 className="relative text-balance text-4xl md:text-5xl xl:text-6xl font-semibold tracking-tight text-white leading-[1.03] drop-shadow-[0_4px_24px_rgba(0,0,0,0.5)]">
+          <h1 className="relative text-balance text-4xl md:text-5xl xl:text-6xl font-semibold tracking-tight text-white leading-[1.03]">
             Come build the open lakehouse with us.
           </h1>
-          <p className="relative mx-auto mt-8 hidden max-w-xl lg:mt-14 text-xl leading-relaxed text-white/90 drop-shadow-[0_2px_12px_rgba(0,0,0,0.5)] min-[500px]:mx-0 min-[500px]:block lg:text-xl">
+          <p className="relative mx-auto mt-8 hidden max-w-xl lg:mt-14 text-xl leading-relaxed text-white min-[500px]:mx-0 min-[500px]:block lg:text-xl">
             A free, community-run hub: a weekly podcast, meetups around the world, and guides
             written by the people who maintain the projects.
           </p>
