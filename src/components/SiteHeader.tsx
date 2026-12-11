@@ -4,7 +4,7 @@ import { ThemeToggle } from "./ThemeToggle";
 import { Link, useLocation } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { SITE_NAV, type SiteNavItem } from "./site-nav";
+import { SITE_NAV, SITE_NAV_CTA, type SiteNavItem } from "./site-nav";
 import { SiteNavDropdown } from "./SiteNavDropdown";
 
 const desktopLinkClass =
@@ -70,7 +70,7 @@ export const SiteHeader = () => {
         </Link>
 
         {/* Desktop nav */}
-        <nav aria-label="Main navigation" className="hidden md:flex h-full items-center gap-1">
+        <nav aria-label="Main navigation" className="relative hidden md:flex h-full items-center gap-1">
           {SITE_NAV.map((item) => item.kind === "group" ? (
             <SiteNavDropdown
               key={item.id}
@@ -82,6 +82,12 @@ export const SiteHeader = () => {
           ) : (
             <NavItemLink key={item.href} item={item} className={desktopLinkClass} />
           ))}
+          <Link
+            to={SITE_NAV_CTA.href}
+            className="ml-2 hidden items-center whitespace-nowrap rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 lg:inline-flex"
+          >
+            {SITE_NAV_CTA.label}
+          </Link>
           <ThemeToggle />
         </nav>
 
@@ -142,6 +148,13 @@ export const SiteHeader = () => {
           ) : (
             <NavItemLink key={item.href} item={item} className={mobileLinkClass} onNavigate={closeMobileNav} />
           ))}
+          <Link
+            to={SITE_NAV_CTA.href}
+            onClick={closeMobileNav}
+            className="mt-3 inline-flex items-center justify-center rounded-full bg-primary px-5 py-3 text-base font-semibold text-primary-foreground"
+          >
+            {SITE_NAV_CTA.label}
+          </Link>
         </nav>
       </div>
     </header>

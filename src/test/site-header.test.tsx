@@ -3,17 +3,14 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { SiteHeader } from "@/components/SiteHeader";
 import { ThemeProvider } from "@/components/ThemeProvider";
-import { SITE_NAV } from "@/components/site-nav";
+import { SITE_NAV, SITE_NAV_CTA, type SiteNavGroup } from "@/components/site-nav";
 import { GUIDE_NAV } from "@/content/agentic";
 
-const architectureTargets = [
-  ["Batch architectures", "group-batch"],
-  ["Streaming architectures", "group-streaming"],
-  ["Platform architectures", "group-platform"],
-  ["More patterns", "group-more-patterns"],
-  ["Architecture board", "explorer"],
-  ["By industry", "industries"],
-];
+const group = (id: string) =>
+  SITE_NAV.find((item): item is SiteNavGroup => item.kind === "group" && item.id === id)!;
+const learn = group("learn");
+const community = group("community");
+const ctaEntry = `${SITE_NAV_CTA.label} -> ${SITE_NAV_CTA.href}`;
 
 /** Desktop dropdown links are named by their title followed by their description. */
 const titled = (title: string) => (name: string) => name.startsWith(title);
@@ -51,10 +48,10 @@ const groupLinks = (nav: Scope, label: string) => {
 };
 
 describe("desktop and mobile navigation parity", () => {
-  it("shows the same top-level items in the same order", () => {
+  it("shows the same top-level items in the same order, then the call to action", () => {
     const desktop = renderHeader();
     const mobile = openMobileNav();
-    const expected = SITE_NAV.map((item) => `${item.label} -> ${item.href}`);
+    const expected = [...SITE_NAV.map((item) => `${item.label} -> ${item.href}`), ctaEntry];
     expect(topLevel(desktop)).toEqual(expected);
     expect(topLevel(mobile)).toEqual(expected);
   });
@@ -70,40 +67,66 @@ describe("desktop and mobile navigation parity", () => {
     }
   });
 
-  it("puts every guide under Guides rather than at the top level", () => {
+  it("puts every guide under Learn rather than at the top level", () => {
     renderHeader();
     const mobile = openMobileNav();
     const top = topLevel(mobile);
     for (const guide of GUIDE_NAV) expect(top).not.toContain(`${guide.label} -> ${guide.href}`);
-    expect(groupLinks(mobile, "Guides")).toEqual(GUIDE_NAV.map((g) => `${g.label} -> ${g.href}`));
+    const learnLinks = groupLinks(mobile, "Learn").map((entry) => entry.split(" -> ")[1]);
+    for (const guide of GUIDE_NAV) expect(learnLinks).toContain(guide.href);
+  });
+
+  it("keeps each section's links together so every section heading appears once", () => {
+    for (const item of [learn, community]) {
+      const order = item.links.map((l) => l.section);
+      const headings = order.filter((section, i) => section !== order[i - 1]);
+      expect(new Set(headings).size, item.label).toBe(headings.length);
+    }
   });
 });
 
 describe("desktop navigation dropdowns", () => {
-  it("keeps the architecture hub link and discloses links to its six sections", () => {
+  it("keeps the Learn hub link and discloses its links under section headings", () => {
     const desktop = renderHeader();
-    expect(desktop.getByRole("link", { name: "Architectures" })).toHaveAttribute("href", "/reference-architectures");
-    expect(desktop.queryByRole("region", { name: "Architectures links" })).not.toBeInTheDocument();
+    expect(desktop.getByRole("link", { name: "Learn" })).toHaveAttribute("href", "/learn");
+    expect(desktop.queryByRole("region", { name: "Learn links" })).not.toBeInTheDocument();
 
-    fireEvent.click(desktop.getByRole("button", { name: "Expand architectures" }));
-    const panel = desktop.getByRole("region", { name: "Architectures links" });
-    expect(desktop.getByRole("button", { name: "Collapse architectures" })).toHaveAttribute("aria-controls", panel.id);
-    for (const [title, fragment] of architectureTargets) {
-      expect(within(panel).getByRole("link", { name: titled(title) })).toHaveAttribute("href", `/reference-architectures#${fragment}`);
+    fireEvent.click(desktop.getByRole("button", { name: "Expand learn" }));
+    const panel = desktop.getByRole("region", { name: "Learn links" });
+    expect(desktop.getByRole("button", { name: "Collapse learn" })).toHaveAttribute("aria-controls", panel.id);
+    for (const heading of ["Courses", "Guides", "Explore"]) expect(within(panel).getByText(heading)).toBeInTheDocument();
+
+    fireEvent.click(desktop.getByRole("button", { name: "Collapse learn" }));
+    expect(desktop.queryByRole("region", { name: "Learn links" })).not.toBeInTheDocument();
+  });
+
+  it("opens links to other sites in a new tab and keeps site links in the router", () => {
+    const desktop = renderHeader();
+    for (const item of [learn, community]) {
+      fireEvent.click(desktop.getByRole("button", { name: `Expand ${item.label.toLowerCase()}` }));
+      const panel = desktop.getByRole("region", { name: `${item.label} links` });
+      for (const link of item.links) {
+        const anchor = within(panel).getByRole("link", { name: titled(link.title) });
+        if (link.external) {
+          expect(anchor, link.title).toHaveAttribute("target", "_blank");
+          expect(anchor, link.title).toHaveAttribute("rel", "noopener noreferrer");
+        } else {
+          expect(anchor, link.title).not.toHaveAttribute("target");
+        }
+      }
     }
-
-    fireEvent.click(desktop.getByRole("button", { name: "Collapse architectures" }));
-    expect(desktop.queryByRole("region", { name: "Architectures links" })).not.toBeInTheDocument();
   });
 
-  it("shows guide descriptions in the desktop Guides list", () => {
+  it("shows guide descriptions in the desktop Learn list", () => {
     const desktop = renderHeader();
-    fireEvent.click(desktop.getByRole("button", { name: "Expand guides" }));
-    const panel = desktop.getByRole("region", { name: "Guides links" });
-    for (const guide of GUIDE_NAV) expect(within(panel).getByText(guide.blurb)).toBeInTheDocument();
+    fireEvent.click(desktop.getByRole("button", { name: "Expand learn" }));
+    const panel = desktop.getByRole("region", { name: "Learn links" });
+    for (const link of learn.links.filter((l) => l.section === "Guides")) {
+      expect(within(panel).getByText(link.description)).toBeInTheDocument();
+    }
   });
 
-  it("renders every dropdown like Guides: a title and a description per link", () => {
+  it("renders every dropdown link as a title and a description", () => {
     const desktop = renderHeader();
     for (const item of SITE_NAV) {
       if (item.kind !== "group") continue;
@@ -116,92 +139,93 @@ describe("desktop navigation dropdowns", () => {
 
   it("opens one dropdown at a time as the pointer moves across the bar", () => {
     const desktop = renderHeader();
-    fireEvent.mouseEnter(desktop.getByRole("link", { name: "Technologies" }));
-    expect(desktop.getByRole("region", { name: "Technologies links" })).toBeInTheDocument();
+    fireEvent.mouseEnter(desktop.getByRole("link", { name: "Learn" }));
+    expect(desktop.getByRole("region", { name: "Learn links" })).toBeInTheDocument();
 
-    fireEvent.mouseEnter(desktop.getByRole("link", { name: "Guides" }));
-    expect(desktop.queryByRole("region", { name: "Technologies links" })).not.toBeInTheDocument();
-    expect(desktop.getByRole("region", { name: "Guides links" })).toBeInTheDocument();
+    const communityLink = desktop.getByRole("link", { name: "Community" });
+    fireEvent.mouseEnter(communityLink);
+    expect(desktop.queryByRole("region", { name: "Learn links" })).not.toBeInTheDocument();
+    expect(desktop.getByRole("region", { name: "Community links" })).toBeInTheDocument();
 
-    const architectures = desktop.getByRole("link", { name: "Architectures" });
-    fireEvent.mouseEnter(architectures);
-    expect(desktop.queryByRole("region", { name: "Guides links" })).not.toBeInTheDocument();
-    expect(desktop.getByRole("region", { name: "Architectures links" })).toBeInTheDocument();
-
-    fireEvent.mouseLeave(architectures.parentElement!.parentElement!);
-    expect(desktop.queryByRole("region", { name: "Architectures links" })).not.toBeInTheDocument();
+    fireEvent.mouseLeave(communityLink.parentElement!.parentElement!);
+    expect(desktop.queryByRole("region", { name: "Community links" })).not.toBeInTheDocument();
   });
 
   it("supports ArrowDown to the links and Escape back to the disclosure", async () => {
     const desktop = renderHeader();
-    const toggle = desktop.getByRole("button", { name: "Expand architectures" });
+    const toggle = desktop.getByRole("button", { name: "Expand learn" });
     fireEvent.keyDown(toggle, { key: "ArrowDown" });
-    const firstLink = desktop.getByRole("link", { name: titled("Batch architectures") });
+    const firstLink = desktop.getByRole("link", { name: titled(learn.links[0].title) });
     await waitFor(() => expect(firstLink).toHaveFocus());
 
     fireEvent.keyDown(firstLink, { key: "Escape" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).toHaveFocus();
-    expect(desktop.queryByRole("region", { name: "Architectures links" })).not.toBeInTheDocument();
+    expect(desktop.queryByRole("region", { name: "Learn links" })).not.toBeInTheDocument();
   });
 
   it("closes when keyboard focus leaves the dropdown", () => {
     const desktop = renderHeader();
-    fireEvent.click(desktop.getByRole("button", { name: "Expand architectures" }));
-    fireEvent.blur(desktop.getByRole("link", { name: titled("Batch architectures") }), {
+    fireEvent.click(desktop.getByRole("button", { name: "Expand learn" }));
+    fireEvent.blur(desktop.getByRole("link", { name: titled("Spark Masterclass") }), {
       relatedTarget: desktop.getByRole("link", { name: "Blog" }),
     });
-    expect(desktop.queryByRole("region", { name: "Architectures links" })).not.toBeInTheDocument();
+    expect(desktop.queryByRole("region", { name: "Learn links" })).not.toBeInTheDocument();
   });
 
-  it("navigates to a section and closes even when already on the hub", () => {
-    const desktop = renderHeader("/reference-architectures#group-batch");
-    fireEvent.click(desktop.getByRole("button", { name: "Expand architectures" }));
-    fireEvent.click(desktop.getByRole("link", { name: titled("Streaming architectures") }));
-    expect(screen.getByLabelText("Current location")).toHaveTextContent("/reference-architectures#group-streaming");
-    expect(desktop.queryByRole("region", { name: "Architectures links" })).not.toBeInTheDocument();
+  it("navigates and closes when a dropdown link is chosen from its hub", () => {
+    const desktop = renderHeader("/learn");
+    fireEvent.click(desktop.getByRole("button", { name: "Expand learn" }));
+    fireEvent.click(desktop.getByRole("link", { name: titled("Spark Masterclass") }));
+    expect(screen.getByLabelText("Current location")).toHaveTextContent("/spark-masterclass");
+    expect(desktop.queryByRole("region", { name: "Learn links" })).not.toBeInTheDocument();
+  });
+
+  it("ends the bar with the call to action", () => {
+    const desktop = renderHeader();
+    expect(desktop.getByRole("link", { name: SITE_NAV_CTA.label })).toHaveAttribute("href", SITE_NAV_CTA.href);
   });
 });
 
 describe("mobile navigation dropdowns", () => {
-  it("adds a collapsed Architectures section with independent expand and hub controls", () => {
+  it("adds a collapsed Learn section with independent expand and hub controls", () => {
     renderHeader();
     const mobile = openMobileNav();
-    expect(mobile.getByRole("link", { name: "Architectures" })).toHaveAttribute("href", "/reference-architectures");
-    expect(mobile.queryByRole("region", { name: "Architectures links" })).not.toBeInTheDocument();
+    expect(mobile.getByRole("link", { name: "Learn" })).toHaveAttribute("href", "/learn");
+    expect(mobile.queryByRole("region", { name: "Learn links" })).not.toBeInTheDocument();
 
-    fireEvent.click(mobile.getByRole("button", { name: "Expand architectures" }));
-    const panel = mobile.getByRole("region", { name: "Architectures links" });
-    expect(within(panel).getAllByRole("link")).toHaveLength(architectureTargets.length);
-    fireEvent.click(mobile.getByRole("button", { name: "Collapse architectures" }));
-    expect(mobile.queryByRole("region", { name: "Architectures links" })).not.toBeInTheDocument();
+    fireEvent.click(mobile.getByRole("button", { name: "Expand learn" }));
+    const panel = mobile.getByRole("region", { name: "Learn links" });
+    expect(within(panel).getAllByRole("link")).toHaveLength(learn.links.length);
+    fireEvent.click(mobile.getByRole("button", { name: "Collapse learn" }));
+    expect(mobile.queryByRole("region", { name: "Learn links" })).not.toBeInTheDocument();
   });
 
   it("keeps only one mobile section expanded", () => {
     renderHeader();
     const mobile = openMobileNav();
-    fireEvent.click(mobile.getByRole("button", { name: "Expand technologies" }));
-    expect(mobile.getByRole("region", { name: "Technologies links" })).toBeInTheDocument();
-    fireEvent.click(mobile.getByRole("button", { name: "Expand guides" }));
-    expect(mobile.queryByRole("region", { name: "Technologies links" })).not.toBeInTheDocument();
-    expect(mobile.getByRole("region", { name: "Guides links" })).toBeInTheDocument();
+    fireEvent.click(mobile.getByRole("button", { name: "Expand learn" }));
+    expect(mobile.getByRole("region", { name: "Learn links" })).toBeInTheDocument();
+    fireEvent.click(mobile.getByRole("button", { name: "Expand community" }));
+    expect(mobile.queryByRole("region", { name: "Learn links" })).not.toBeInTheDocument();
+    expect(mobile.getByRole("region", { name: "Community links" })).toBeInTheDocument();
   });
 
   it("keeps a mobile section expanded when focus moves elsewhere in the menu", () => {
     renderHeader();
     const mobile = openMobileNav();
-    fireEvent.click(mobile.getByRole("button", { name: "Expand architectures" }));
-    fireEvent.blur(mobile.getByRole("button", { name: "Collapse architectures" }), { relatedTarget: null });
-    expect(mobile.getByRole("region", { name: "Architectures links" })).toBeInTheDocument();
+    fireEvent.click(mobile.getByRole("button", { name: "Expand learn" }));
+    fireEvent.blur(mobile.getByRole("button", { name: "Collapse learn" }), { relatedTarget: null });
+    expect(mobile.getByRole("region", { name: "Learn links" })).toBeInTheDocument();
   });
 
   it("closes the whole mobile menu and restores scrolling after a section link", () => {
     renderHeader();
     const mobile = openMobileNav();
     expect(document.body.style.overflow).toBe("hidden");
-    fireEvent.click(mobile.getByRole("button", { name: "Expand architectures" }));
-    fireEvent.click(mobile.getByRole("link", { name: "By industry" }));
-    expect(screen.getByLabelText("Current location")).toHaveTextContent("/reference-architectures#industries");
+    fireEvent.click(mobile.getByRole("button", { name: "Expand learn" }));
+    fireEvent.click(mobile.getByRole("link", { name: "Spark Masterclass" }));
+    expect(screen.getByLabelText("Current location")).toHaveTextContent("/spark-masterclass");
     expect(screen.getByRole("button", { name: "Open menu" })).toHaveAttribute("aria-expanded", "false");
     expect(document.body.style.overflow).toBe("");
   });
@@ -209,7 +233,7 @@ describe("mobile navigation dropdowns", () => {
   it("uses Escape first for the submenu, then for the whole menu", () => {
     renderHeader();
     const mobile = openMobileNav();
-    const toggle = mobile.getByRole("button", { name: "Expand architectures" });
+    const toggle = mobile.getByRole("button", { name: "Expand learn" });
     fireEvent.click(toggle);
     fireEvent.keyDown(toggle, { key: "Escape" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -223,9 +247,17 @@ describe("mobile navigation dropdowns", () => {
   it("does not reopen an expanded submenu when the main menu is reopened", () => {
     renderHeader();
     const mobile = openMobileNav();
-    fireEvent.click(mobile.getByRole("button", { name: "Expand architectures" }));
+    fireEvent.click(mobile.getByRole("button", { name: "Expand learn" }));
     fireEvent.click(screen.getByRole("button", { name: "Close menu" }));
     openMobileNav();
-    expect(mobile.getByRole("button", { name: "Expand architectures" })).toHaveAttribute("aria-expanded", "false");
+    expect(mobile.getByRole("button", { name: "Expand learn" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("closes the mobile menu from the call to action", () => {
+    renderHeader("/blog");
+    const mobile = openMobileNav();
+    fireEvent.click(mobile.getByRole("link", { name: SITE_NAV_CTA.label }));
+    expect(screen.getByLabelText("Current location")).toHaveTextContent(SITE_NAV_CTA.href);
+    expect(screen.getByRole("button", { name: "Open menu" })).toHaveAttribute("aria-expanded", "false");
   });
 });
