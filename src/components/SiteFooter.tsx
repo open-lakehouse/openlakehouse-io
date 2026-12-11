@@ -93,7 +93,7 @@ export const SiteFooter = () => {
       <div className="container py-16">
         <div className="grid grid-cols-2 md:grid-cols-6 gap-12 mb-16">
           <div>
-            <h4 className="text-xs font-semibold uppercase tracking-widest text-primary mb-5">Guides</h4>
+            <h4 className="text-xs font-semibold uppercase tracking-widest text-green-800 dark:text-primary mb-5">Guides</h4>
             <ul className="space-y-2.5">
               {GUIDE_NAV.map((g) => (
                 <li key={g.href}>
@@ -116,15 +116,15 @@ export const SiteFooter = () => {
             </ul>
           </div>
           <div>
-            <h4 className="text-xs font-semibold uppercase tracking-widest text-primary mb-5">Projects</h4>
+            <h4 className="text-xs font-semibold uppercase tracking-widest text-green-800 dark:text-primary mb-5">Projects</h4>
             <LinkList items={projects} />
           </div>
           <div>
-            <h4 className="text-xs font-semibold uppercase tracking-widest text-primary mb-5">Learn</h4>
+            <h4 className="text-xs font-semibold uppercase tracking-widest text-green-800 dark:text-primary mb-5">Learn</h4>
             <LinkList items={learn} />
           </div>
           <div>
-            <h4 className="text-xs font-semibold uppercase tracking-widest text-primary mb-5">Social</h4>
+            <h4 className="text-xs font-semibold uppercase tracking-widest text-green-800 dark:text-primary mb-5">Social</h4>
             <ul className="space-y-2">
               {Object.keys(socials).map((key) => {
                 const Icon = socialIcons[key];
@@ -166,14 +166,14 @@ export const SiteFooter = () => {
             </ul>
           </div>
           <div>
-            <h4 className="text-xs font-semibold uppercase tracking-widest text-primary mb-5">Apache Software Foundation</h4>
+            <h4 className="text-xs font-semibold uppercase tracking-widest text-green-800 dark:text-primary mb-5">Apache Software Foundation</h4>
             <LinkList items={asfProjects} />
             <p className="mt-4 text-xs text-muted-foreground leading-relaxed">
               Apache®, the Apache feather logo, and project names are trademarks of the Apache Software Foundation.
             </p>
           </div>
           <div>
-            <h4 className="text-xs font-semibold uppercase tracking-widest text-primary mb-5">LF AI &amp; Data</h4>
+            <h4 className="text-xs font-semibold uppercase tracking-widest text-green-800 dark:text-primary mb-5">LF AI &amp; Data</h4>
             <LinkList items={lfaiProjects} />
             <p className="mt-4 text-xs text-muted-foreground leading-relaxed">
               Hosted by the LF AI &amp; Data Foundation, a project of The Linux Foundation.

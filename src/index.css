@@ -72,7 +72,8 @@
     --secondary-foreground: var(--navy-800);
 
     --muted: var(--navy-100);
-    --muted-foreground: var(--navy-500);
+    /* Navy/500 is 3.9:1 on white and 3.7:1 on the secondary/40 band; Navy/600 clears AA on both. */
+    --muted-foreground: var(--navy-600);
 
     /* Accent = Blue */
     --accent: var(--blue-600);
