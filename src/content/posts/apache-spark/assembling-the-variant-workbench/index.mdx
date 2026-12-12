@@ -1,0 +1,353 @@
+---
+title: "Assembling the VARIANT Workbench"
+date: 2026-12-12
+authors: [geir-alstad]
+excerpt: "Part 2 of a series on VARIANT in Spark 4.3: one toolchain (uv, Spark Connect, strict typing) and one notebook contract that run the same code locally and on Databricks, then JSON and XML into VARIANT with an unknown schema."
+tags: [spark, variant, spark-connect, databricks, uv, semi-structured-data]
+include: [blog]
+kind: post
+originalUrl: "https://geiralstad.substack.com/p/assembling-the-variant-workbench"
+originalPublisher: "Geir Alstad"
+---
+
+import img1 from "./spark-4-3-variant-2-figure-1-small-tools.png";
+import img2 from "./spark-4-3-variant-2-figure-2-spark-connect.png";
+import img3 from "./spark-4-3-variant-2-figure-3-session-helper.png";
+import img4 from "./spark-4-3-variant-2-figure-4-notebook-contract.png";
+import img5 from "./spark-4-3-variant-2-figure-5-helpers-map.png";
+
+*Originally published on [Geir Alstad](https://geiralstad.substack.com/p/assembling-the-variant-workbench), my Substack.*
+
+*This article establishes common, interoperable tooling for Spark and Databricks. The result is a repeatable process to shred documents across different kinds of semi-structured data, both JSON and XML, into VARIANT, which can be analysed in a common way.*
+
+In the last article I built the base case for using VARIANT when processing semi-structured data, how it works as a data type and the version history in Spark. I will provide functions I use in production to run notebooks and code interoperably on premises and in Databricks, all built on Spark Connect functionality. I will also discuss the toolchain that we have established as best practice in Gabler AS.
+
+We ended up standardising on uv and Spark Connect. They solve most of the challenges we faced when working with local-to-Databricks problems and greatly simplify project deployment. This article demonstrates how we leverage this tooling in our projects and serves as a foundational building block to demonstrate Create, Read, Update, Delete (CRUD) VARIANT operations in the next article in this series.
+
+Spark's DataFrame API lets you state what a result should be and leaves the engine to decide how to compute it. VARIANT replaces typical workarounds that tend to drift away from the intended goal over time. For our team this drift showed up as unnecessary loops in Python, transformation round trips through text, explode-and-regroup steps that undo each other. The techniques in the rest of the series keep every step a statement about the intended result, rather than a procedure for its own sake. In short: one expression per row, nothing carried from one row to the next, and let the data speak for itself. This core idea runs through the whole series, or stated succinctly *declarative thinking*.
+
+---
+
+## Sparkling uv-rays of hope
+
+When working with large-scale Spark or Python projects, our team used to find it difficult to keep package versions updated and environments synchronised. Another experienced difficulty was to consistently maintain shared code libraries, in particular across a large monorepo for a complicated life insurance business. The problem compounds if you intend to keep the code deployable, not rely on PyPI and have the code be transportable with Declarative Automation Bundles (DAB, formerly Databricks Asset Bundles). In order to bridge the local-cloud gap we rely on `uv` for project architecture and an array of supporting tools to keep our code clean and scalable.
+
+I believe that code is best when it tells a clean and consistent story. I tend to dislike one of the features many people like about Python: loose typing. For me loose typing is hard to read and reason about. Related, if the code largely consists of untyped fields I often find myself struggling to remember what the field means and end up scrolling needlessly. Strict typing is an answer to that problem. Further, the problem becomes worse still if the code is written by AI agents since the syntax is generally not pertaining to any team member. Virtual environment management also used to be a chore in earlier version management packages. I will take a brief detour into the Python package management timeline before diving into our bespoke extended toolchain.
+
+For a long time the standard to answer to Python project management was pip, a `requirements.txt` and a virtual environment made by hand. pip installs packages, but it can be difficult to record and maintain the exact versions it resolved, so two installs of the same file could end up with different versions.
+
+From 2013 onwards Poetry came along and improved on the pip situation. The project is declared in `pyproject.toml` and resolved versions are pinned in a lock file. Wheel building is also handled by Poetry. Nevertheless, it still left the Python version itself, and relied on other command-line tools, to other tools such as pyenv and pipx for venv management.
+
+Things changed in 2024 when uv brought all into one tool. uv installs Python, creates and manages the virtual environment. To round things up, it locks and installs the packages, runs command-line tools and builds wheels, all managed by a single `pyproject.toml` file.
+
+In production, most of the features our data team at Gabler AS creates are intended to run in Databricks. With this in mind, all the tooling I present here is specifically chosen to bridge the local-to-cloud gap and human-to-agent transition seamlessly, or at least that is the intention. The architecture enables our small team to design and test the features at hand and leave the heavy lifting to the tooling and achieve consistency. The extended uv toolchain is what we turn to next.
+
+## Small tools, big wins
+
+At a high level, our tooling architecture looks like this:
+
+- **uv** manages the project. It installs the Python version the project asks for, venv and installs exactly the packages the project declares. The exact versions used by the package is recorded in a lock file.
+- **Two Sparks**, similar but separate. One environment runs open-source Spark 4.3 locally, while the other runs Databricks Connect. Spark Connect allows the same code to run regardless of where the cluster is hosted.
+
+We extended the basic uv tool set with ruff, ty (both Astral products), pyright and pytest. And all tooling is part of our CI/CD process. Each tool is deliberately chosen and helps the team write understandable code and team reason about the code. We also find that they build confidence when reading code written by agents. AI agents write better code when given stricter boundaries. That is especially true when the code is declarative PySpark code.
+
+<img src={img1} alt="Small tools, big wins: what each check guards, and one mistake found in two places" />
+
+*Figure 1: Small tools, big wins: check everything thrice.*
+
+## Keeping it strict
+
+Strict typing may seem excessive. For us the intent is to front-load linting problems and hidden bugs before the code is deployed to a Databricks cluster. Or stated another way, the same mistake that takes seconds to find on a laptop may surface only when the query runs on a cloud Spark cluster. This churn causes failures and possibly expensive bug hunting manoeuvres.
+
+Another upside that helps us in our day to day operations is that it serves to improve readability and enforce common standards. Thus, finding bugs and agreeing on the fundamental logic becomes easier since the ground rules are known. In production code it lets us find quiet type changes, which often caused problems for a team consisting primarily of data engineers and data scientists. Finally, we have found that it increases the productivity of engineers and agents alike. Consequently we experience increased trust in code written by agents as a result. All in all, the overarching goal is to achieve robust and scalable software engineering practices in our data team work.
+
+## Building a solid foundation with Spark Connect
+
+It has been a concerted goal for us to get same code to run consistently on a laptop and on Databricks. Spark Connect, generally available since Spark 3.4, acts as the transfer mechanism and splits Spark into a server and thin clients that communicate over gRPC. Thus the notebook becomes a client that is served on a server.
+
+With Spark Connect the client never runs a query itself. Instead it builds an unresolved logical plan, sends it to the server, and receives the results as Apache Arrow batches. All the hard work such as analysis, optimisation and execution happen on the server side. In a nutshell, the client states what it wants, and the server decides how to compute it. We observe declarative thinking built into the protocol.
+
+The rest of the series leans on this principle by keeping every extension a plan Spark can optimise, rather than a procedure run in Python.
+
+<img src={img2} alt="Spark Connect, the common thread: one notebook, three servers" />
+
+*Figure 2: Spark Connect, the common thread*
+
+The project's local environment installs PySpark's Connect packages, so even the laptop session is a Connect session. To make things concrete, PySpark starts a Connect server in the background, and the notebook communicates with it as any client would. Databricks Connect is built on the same protocol. It is Spark Connect with additions for Databricks compute and Unity Catalog.
+
+Spark 4.3 improved Spark Connect in ways that matter for our production use cases, and the examples given in this series. In particular, new REST endpoints list and inspect Connect sessions and operations, and operation IDs trace a query from the client to the server. The Python client and the JDBC driver also cover more of the API than they used to.
+
+## One session, three environments
+
+I have written a helper function to establish a Spark session consistently across environments. It uses Spark Connect or the Databricks runtime, but does not replace their client/server infrastructure. As a result, all code that uses this helper follows one protocol everywhere.
+
+In the project and data architecture we employ in Gabler AS every caller uses this same entry point and reuses a session supplied by the environment. The guiding principle is getting-things-done. As such it reuses existing Databricks notebook session and selects the appropriate builder for the type of Spark. The following diagram illustrates the pattern.
+
+<img src={img3} alt="One session, three habitats: the checks the session helper makes, in order" />
+
+*Figure 3: Multiple environment deployment*
+
+These helpers are where local development and Databricks cross. I intend to open source the entire repo eventually, but these functions are the linchpins of our solution, so I list all three in full in the appendix for you to use.
+
+The session helper first asks for a session that already exists, which is what a Databricks notebook or a running test provides, and builds one only if none exists.
+
+Another helper checks whether the code runs on Databricks at all, from the same variables. The idea is to short circuit the search for an environment. I struggled for a while until I came up with this fairly simple solution. The point, as always, is to abstract away the differences between local development and the managed experience and focus on the implementation.
+
+## A common notebook contract
+
+In the remainder of this series we will work through multiple proof-of-concept notebooks. All notebooks that form the basis of this series open and close the same way with enclosing helpers. The two helpers route the executable code to its intended environment, which allows the rest of the code to run unchanged in every environment. All three functions are stated in full in the appendix.
+
+<img src={img4} alt="The notebook contract: demo_session opens, stop_session closes, and the cells in between run unchanged locally and on Databricks" />
+
+*Figure 4: The notebook contract*
+
+All notebooks open with the function `demo_session`. In addition to connecting to the intended compute environment it also acts as an early gate to whether your environment runs Spark 4.3. Locally, it sets Spark 4.3's opt-in single-task execution which is part of Project Feather. This project improves on the fixed overhead of small queries when running Spark, such as task scheduling and shuffles, great for quick develop-and-check loops. Feather also brings an opt-in Arrow-based cache, and in-process local repartitioning is planned in version 4.4.
+
+The closing cell calls `stop_session`. On Databricks the platform owns the session, so the compute keeps running irrespectively. Locally though the notebook started the session, so the function stops the session and clears the cached reference, and the next run starts clean.
+
+## Reaching Databricks
+
+To run editable libraries on Databricks, the session helper has two routes and both go through Databricks Connect. The Databricks Connect module is imported by switching venv with `uv`. By making the decision explicit we have found that the routing itself becomes a declarative choice and reinforces our engineers' problem framing.
+
+If your code runs serverless compute on Databricks and Python for the workers, e.g. a `foreachBatch` function in Apache Structured Streaming workloads or when running Python UDF, then the helper function `_add_local_packages_to_serverless` zips the package and enables it in the session. This function is also listed in full in the appendix. On the other hand, a notebook running inside Databricks is different. In this case Databricks' pre-installed Python runs there, so the library must be installed in its environment. This route is a good reason for packaging your own wheels and installing via pip or through the environment's dependencies.
+
+And after all that we finally reach the core of the working helper functions and core project functionality.
+
+## The remainder of the fellowship
+
+After all that setup and introduction, we present the helper library built for this project, aptly called `variant_helper`. Every example draws on it. The map shows which helper each remaining article in the series uses.
+
+<img src={img5} alt="The helpers, and where they are used" />
+
+*Figure 5: The fellowship of the VARIANT*
+
+I tried to create helpers with a clear purpose, each simplifying a transformation, and with no pure Python. Every expression the examples hand to Spark is plain Spark, so it can be copied into any Spark 4.3 session without the project installed.
+
+## Converting to a common format
+
+With the operational contract in hand that all following examples will adhere to, we now turn our attention to VARIANT transformation. The first article in this series established that VARIANT is a binary representation of semi-structured data like JSON or XML. Relatedly, the next article is focused on VARIANT operations. But how do you convert data to VARIANT?
+
+The general contract of VARIANT in Spark can be stated as follows: whatever the source, the document ends up as a VARIANT. To fix ideas I will introduce two simple encodings of the same document, one JSON and one XML. The document is intended as a simple exploratory device, with a number, an array, a nested object and an empty field.
+
+```python
+JSON_SAMPLE = """{
+    "a": 1,
+    "b": {"c": 2},
+    "arr": ["x", "y"],
+    "gone": null
+}"""
+XML_SAMPLE = """<root>
+    <a>1</a>
+    <b><c>2</c></b>
+    <arr><item>x</item><item>y</item></arr>
+    <gone></gone>
+</root>"""
+```
+
+Once converted into VARIANT, both documents can answer the same questions with the same functions. A few differences are important to note. In particular, XML has no lists, only repeated elements, so the array is listed under its element name: the first item is at `$.arr.item[0]`, not `$.arr[0]`.
+
+These differences will prove important in the series' canonical example. It is a synthetic, flattened, spreadsheet-like example adapted from an insurance back-office system, whose documents were shaped by an XML converter, inserted into a source table and then converted to a relational shape for downstream analytics. We end this article by showing how to convert JSON and XML to VARIANT when the schema is unknown. This is an extremely powerful property, and one of the core reasons we centre our production pipelines on VARIANT.
+
+Normally a schema acts as a filter. Spark keeps the fields it names, converts them to the types it names, and drops or nulls everything else. Setting the schema to `"variant"` removes the filter: the parser keeps every field it finds and stores each value with its own type, document by document, so `a` can be a number in one row and a string in the next, and a new field needs no schema change.
+
+## Parsing ways
+
+For JSON, Spark offers two routes into VARIANT. `parse_json` is the dedicated one. `from_json` with `"variant"` as its target schema is the general-purpose one, which also handles structs, maps and arrays. Two data transformation functions `json_input_dataframe` and `xml_input_dataframe` return these documents as one-row DataFrames, in a column `json` or `xml`. As an aside, the reason we deal with these functions at all rather than relying on Auto Loader is the case when the semi-structured strings are in a field rather than exists as separate files in a container.
+
+The functions apply to different situations, or rather how they treat malformed documents. `parse_json` is strict: a malformed document fails the query immediately. Spark also offers `try_parse_json` which returns null rather than throwing an exception. `from_json` is more similar to Spark's JSON reader. In its default permissive mode a malformed document quietly becomes null, and it accepts some input that is not strict JSON. Like the standard JSON reader Spark provides, it takes options that extend its behaviour. In my experience, choosing one or the other depends less on the function implementation than on where the parsing happens, and whether you want to deal with failures on read or on write.
+
+Important note to the reader: schema inference with `"variant"` stores an object's fields ordered by key, not in the order of the source document.
+
+```python
+json_source: DataFrame = json_input_dataframe()
+doc: DataFrame = json_source.select(F.parse_json("json").alias("v"), "path")
+v: Column = F.col("v")
+
+show_expressions(doc, original=v)
+```
+
+```text
++--------+-----------------------------------------------+
+|example |result                                         |
++--------+-----------------------------------------------+
+|original|{"a":1,"arr":["x","y"],"b":{"c":2},"gone":null}|
++--------+-----------------------------------------------+
+```
+
+XML has no dedicated route to VARIANT, i.e. there is no `parse_xml`. Conversion is done via `from_xml` with `"variant"` as its schema. It is also possible to provide an exact schema, which is faster and applicable if the schema is known and does not change. However, with only `variant` supplied, Spark infers the schema and types which simplifies downstream schema evolution.
+
+`from_xml` is a general parser, but with XML the document must first be read into an element tree before conversion. In turn, the function does more work than the dedicated JSON parser. We must also keep in mind that XML attaches no types to its text, so an inferred type depends on the converter. Another feature of VARIANT is that the schema is typically ragged. This may seem like a downside, but it is one of its greatest strengths since the schema can be inferred at runtime, unlike traditional approaches.
+
+In my experience document schema are rarely static and we frequently deal with ragged XML documents so the slower but complete platform inference is our weapon of choice.
+
+It's not all upsides and smileys though, there is also an important trap to be mindful of. For instance, an identifier such as `<a>007</a>` is inferred as 7, stripping leading zeros. This has caused us problems in production more than once. Setting `{"inferSchema": "false"}` preserves leading zeros, but every value then arrives as a string, and there is no shared schema to reason about, so you have to work it out later. In production we leave inference on and make a second pass over the data for *global* schema inference, giving each field its most common type. Of course, some knowledge of the data is required to make a final cast for analytical purposes.
+
+The leading zero trap proved painful for us when we first started experimenting with the VARIANT data type. For example Norwegian national identity numbers are strings that look like numbers with leading 0. The general form is `'ddMMyyIIICC'`, where `III` is the individual number and `CC` are control digits. Initially we unwittingly converted them to `int`, which caused many problems until we realised our mistake. So follow the medallion architecture and keep the original XML kids!
+
+All caveats aside, the simple XML document above parses into VARIANT like this:
+
+```python
+xml_source: DataFrame = xml_input_dataframe()
+xml_doc: DataFrame = xml_source.select(F.from_xml(F.col("xml"), "variant").alias("v"))  # no parse_xml: from_xml with a "variant" schema
+v_xml: Column = F.col("v")
+
+show_expressions(xml_doc, original=v_xml)
+```
+
+```text
++--------+--------------------------------------------------------+
+|example |result                                                  |
++--------+--------------------------------------------------------+
+|original|{"a":1,"arr":{"item":["x","y"]},"b":{"c":2},"gone":null}|
++--------+--------------------------------------------------------+
+```
+
+With a standard way of working interoperably *and* a common format for semi-structured data in VARIANT in place, we will consider recent changes to VARIANT in Spark 4.3. And try to answer the fundamental question: does it CRUD?
+
+## Appendix: the named helpers in full
+
+The session helper, `get_active_spark_session`:
+
+```python
+@lru_cache
+def get_active_spark_session(spec_name: str) -> SparkSession:
+    """Return the active Spark session, or create one suited to where the code runs; the result is cached.
+
+    On a Databricks cluster, the runtime's own session. Under Databricks Connect, a remote session, and on serverless the
+    local package is uploaded too. Anywhere else, a small local session: `local[2]`, no UI and two shuffle partitions.
+    Raises `RuntimeError`, naming which Databricks variables are set, if no session can be had.
+    """
+    try:
+        logger.info("Getting active Spark session.")
+        spark: SparkSession | None = SparkSession.getActiveSession()
+
+        if spark is None:
+            if "DATABRICKS_RUNTIME_VERSION" in os.environ:
+                logger.info("Databricks runtime detected, using SparkSession")
+                spark = SparkSession.builder.getOrCreate()
+            elif "DATABRICKS_CLUSTER_ID" in os.environ or "DATABRICKS_SERVERLESS_COMPUTE_ID" in os.environ:
+                databricks_session: Any = None
+                try:
+                    # Keep the Databricks guard in place for interoperability with the
+                    # Databricks notebook and Databricks Connect environments.
+                    databricks_module = importlib.import_module("databricks.connect")
+                    databricks_session = databricks_module.DatabricksSession
+                except ImportError:
+                    logger.warning("Databricks Connect not available, falling back to local SparkSession")
+                    spark = SparkSession.builder.appName(spec_name).getOrCreate()
+                else:
+                    if "DATABRICKS_SERVERLESS_COMPUTE_ID" in os.environ:
+                        logger.info("Databricks Connect serverless detected, using DatabricksSession.serverless()")
+                        spark = databricks_session.builder.serverless().getOrCreate()
+                        if spark is None:
+                            raise RuntimeError("Databricks Connect serverless session creation returned None")
+                        _add_local_packages_to_serverless(spark, spec_name)
+                    else:
+                        logger.info("Databricks Connect detected, using DatabricksSession")
+                        spark = databricks_session.builder.getOrCreate()
+            else:
+                logger.info("Local environment detected, using local SparkSession")
+                spark = (
+                    SparkSession.builder.master("local[2]")
+                    .appName(spec_name)
+                    .config("spark.ui.enabled", "false")
+                    .config("spark.sql.shuffle.partitions", "2")
+                    .getOrCreate()
+                )
+
+        if spark is None:
+            raise RuntimeError("Spark session could not be created.")
+
+        logger.info("Active Spark session obtained.")
+        return spark
+    except Exception as exc:  # pragma: no cover - surfaced to caller for diagnostics
+        get_active_spark_session.cache_clear()
+        raise RuntimeError(
+            "Failed to get or create Spark session. "
+            f"DATABRICKS_CLUSTER_ID={'set' if 'DATABRICKS_CLUSTER_ID' in os.environ else 'not set'}, "
+            f"DATABRICKS_SERVERLESS_COMPUTE_ID={'set' if 'DATABRICKS_SERVERLESS_COMPUTE_ID' in os.environ else 'not set'}, "
+            f"DATABRICKS_RUNTIME_VERSION={'set' if 'DATABRICKS_RUNTIME_VERSION' in os.environ else 'not set'}"
+        ) from exc
+```
+
+The Databricks check, `is_databricks_environment`:
+
+```python
+_DATABRICKS_ENV_VARS = (
+    "DATABRICKS_RUNTIME_VERSION",
+    "DATABRICKS_CLUSTER_ID",
+    "DATABRICKS_SERVERLESS_COMPUTE_ID",
+)
+
+
+def is_databricks_environment() -> bool:
+    """Return whether the code runs on Databricks or through Databricks Connect, judged by Databricks' environment variables."""
+    return any(name in os.environ for name in _DATABRICKS_ENV_VARS)
+```
+
+The serverless upload, `_add_local_packages_to_serverless`:
+
+```python
+def _add_local_packages_to_serverless(spark: SparkSession, spec_name: str) -> None:
+    """Zip the local package `spec_name` and upload it to a Databricks serverless session.
+
+    Serverless workers do not have the local package installed. Uploading it lets functions sent to the workers import it.
+    Logs a warning and does nothing if the package cannot be found.
+    """
+    spec = importlib.util.find_spec(spec_name)
+    if spec is None or not spec.submodule_search_locations:
+        logger.warning("Could not locate %s package for serverless upload", spec_name)
+        return
+
+    pkg_dir = spec.submodule_search_locations[0]
+    parent_dir = os.path.dirname(pkg_dir)
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        archive_name = os.path.join(tmpdir, spec_name)
+        zip_path = shutil.make_archive(archive_name, "zip", parent_dir, spec_name)
+        zip_uri = Path(zip_path).as_uri()
+        spark.addArtifacts(zip_uri, pyfile=True)
+        logger.info("Uploaded %s to serverless session from %s", spec_name, pkg_dir)
+```
+
+The `demo_session` function, or the named common opening cell for the series. `HELPER_SESSION_NAME` is the library's own name for the shared session. The notebook opens the session first, so the name only matters if a helper is the first to ask.
+
+```python
+def demo_session() -> None:
+    """Set up the active Spark session for the VARIANT notebooks.
+
+    Off Databricks it opts in to Spark 4.3's single-task execution; Spark still decides which queries qualify. It then
+    enables the Databricks flag for the editing functions, which open-source Spark accepts and ignores. Where a runtime
+    will not let a session set the flag, it says so instead of failing.
+    """
+    spark = get_active_spark_session(HELPER_SESSION_NAME)
+    if not is_databricks_environment():
+        spark.conf.set("spark.sql.optimizer.singleTaskExecution.enabled", "true")
+    try:
+        spark.conf.set("spark.databricks.sql.functions.variant_manipulation.enabled", "true")
+    except Exception as exc:
+        print("Flag could not be set at session level - set it in the cluster Spark config instead.", str(exc).splitlines()[0][:120])
+```
+
+The `stop_session` function, ensuring local sessions do not compete for resources.
+
+```python
+def stop_session() -> None:
+    """Stop a local session; leave a Databricks-managed one running."""
+    if is_databricks_environment():
+        print("Databricks detected; leaving the managed Spark session running.")
+    else:
+        spark = get_active_spark_session(HELPER_SESSION_NAME)
+        spark.stop()
+        get_active_spark_session.cache_clear()
+```
+
+## Sources
+
+- Geir Alstad, [Linking sibling libraries in DAB](https://medium.com/@geir.alstad/linking-multiple-sibling-libraries-in-the-same-dab-using-databricks-and-vs-code-cdefa2718ad2)
+- Apache Spark, [Spark Release 4.0.0](https://spark.apache.org/releases/spark-release-4-0-0.html)
+- Databricks, [Spark Connect Available in Apache Spark 3.4](https://www.databricks.com/blog/2023/04/18/spark-connect-available-apache-spark.html)
+- Databricks, [Introducing Apache Spark 4.3, now available in Databricks Runtime 19](https://databricks.com/blog/introducing-apache-spark-43-now-available-databricks-runtime-19)
+- Databricks documentation, [Databricks Connect](https://docs.databricks.com/aws/en/dev-tools/databricks-connect/)
+- Open Lakehouse wiki, [Project Feather (Apache Spark)](https://wiki.openlakehouse.io/wiki/Project_Feather_(Apache_Spark))
+- Open Lakehouse wiki, [Spark Connect](https://openlakehouse.io/wiki/Spark_Connect)
