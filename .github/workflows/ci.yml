@@ -1,0 +1,52 @@
+name: CI
+
+# Type check, unit tests, the production prerender build, and an internal link
+# check over the prerendered HTML. Runs on every PR and on pushes to main.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # No .nvmrc or engines field pins a version; 22 is Vercel's default runtime.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npx tsc --noEmit -p tsconfig.app.json
+
+      - name: Unit tests
+        run: npx vitest run
+
+      # The predev/prebuild hooks (podcast feed, SEO files) are not run here.
+      # The podcast fetch already keeps the committed copy when the feed is
+      # unreachable, and sitemap.xml and llms.txt are committed, so the build
+      # uses the same content without network access.
+      - name: Build and prerender
+        run: npx vite build && npx vite build --ssr src/entry-server.tsx --outDir dist-ssr && node scripts/prerender.mjs
+
+      - name: Check internal links
+        run: node scripts/check-links.mjs dist
