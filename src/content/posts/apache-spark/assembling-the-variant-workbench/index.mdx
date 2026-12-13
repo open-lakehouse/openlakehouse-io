@@ -163,15 +163,15 @@ json_source: DataFrame = json_input_dataframe()
 doc: DataFrame = json_source.select(F.parse_json("json").alias("v"), "path")
 v: Column = F.col("v")
 
-show_expressions(doc, original=v)
+doc.select(v.alias("original")).show(truncate=False)
 ```
 
 ```text
-+--------+-----------------------------------------------+
-|example |result                                         |
-+--------+-----------------------------------------------+
-|original|{"a":1,"arr":["x","y"],"b":{"c":2},"gone":null}|
-+--------+-----------------------------------------------+
++-----------------------------------------------+
+|original                                       |
++-----------------------------------------------+
+|{"a":1,"arr":["x","y"],"b":{"c":2},"gone":null}|
++-----------------------------------------------+
 ```
 
 XML has no dedicated route to VARIANT, i.e. there is no `parse_xml`. Conversion is done via `from_xml` with `"variant"` as its schema. It is also possible to provide an exact schema, which is faster and applicable if the schema is known and does not change. However, with only `variant` supplied, Spark infers the schema and types which simplifies downstream schema evolution.
@@ -191,15 +191,15 @@ xml_source: DataFrame = xml_input_dataframe()
 xml_doc: DataFrame = xml_source.select(F.from_xml(F.col("xml"), "variant").alias("v"))  # no parse_xml: from_xml with a "variant" schema
 v_xml: Column = F.col("v")
 
-show_expressions(xml_doc, original=v_xml)
+xml_doc.select(v_xml.alias("original")).show(truncate=False)
 ```
 
 ```text
-+--------+--------------------------------------------------------+
-|example |result                                                  |
-+--------+--------------------------------------------------------+
-|original|{"a":1,"arr":{"item":["x","y"]},"b":{"c":2},"gone":null}|
-+--------+--------------------------------------------------------+
++--------------------------------------------------------+
+|original                                                |
++--------------------------------------------------------+
+|{"a":1,"arr":{"item":["x","y"]},"b":{"c":2},"gone":null}|
++--------------------------------------------------------+
 ```
 
 With a standard way of working interoperably *and* a common format for semi-structured data in VARIANT in place, we will consider recent changes to VARIANT in Spark 4.3. And try to answer the fundamental question: does it CRUD?
