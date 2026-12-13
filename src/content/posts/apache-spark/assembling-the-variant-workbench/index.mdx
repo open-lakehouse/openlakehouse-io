@@ -130,13 +130,13 @@ With the operational contract in hand that all following examples will adhere to
 The general contract of VARIANT in Spark can be stated as follows: whatever the source, the document ends up as a VARIANT. To fix ideas I will introduce two simple encodings of the same document, one JSON and one XML. The document is intended as a simple exploratory device, with a number, an array, a nested object and an empty field.
 
 ```python
-JSON_SAMPLE = """{
+JSON_SAMPLE: str = """{
     "a": 1,
     "b": {"c": 2},
     "arr": ["x", "y"],
     "gone": null
 }"""
-XML_SAMPLE = """<root>
+XML_SAMPLE: str = """<root>
     <a>1</a>
     <b><c>2</c></b>
     <arr><item>x</item><item>y</item></arr>
@@ -230,7 +230,7 @@ def get_active_spark_session(spec_name: str) -> SparkSession:
                 try:
                     # Keep the Databricks guard in place for interoperability with the
                     # Databricks notebook and Databricks Connect environments.
-                    databricks_module = importlib.import_module("databricks.connect")
+                    databricks_module: ModuleType = importlib.import_module("databricks.connect")
                     databricks_session = databricks_module.DatabricksSession
                 except ImportError:
                     logger.warning("Databricks Connect not available, falling back to local SparkSession")
@@ -273,7 +273,7 @@ def get_active_spark_session(spec_name: str) -> SparkSession:
 The Databricks check, `is_databricks_environment`:
 
 ```python
-_DATABRICKS_ENV_VARS = (
+_DATABRICKS_ENV_VARS: tuple[str, ...] = (
     "DATABRICKS_RUNTIME_VERSION",
     "DATABRICKS_CLUSTER_ID",
     "DATABRICKS_SERVERLESS_COMPUTE_ID",
@@ -294,18 +294,18 @@ def _add_local_packages_to_serverless(spark: SparkSession, spec_name: str) -> No
     Serverless workers do not have the local package installed. Uploading it lets functions sent to the workers import it.
     Logs a warning and does nothing if the package cannot be found.
     """
-    spec = importlib.util.find_spec(spec_name)
+    spec: ModuleSpec | None = importlib.util.find_spec(spec_name)
     if spec is None or not spec.submodule_search_locations:
         logger.warning("Could not locate %s package for serverless upload", spec_name)
         return
 
-    pkg_dir = spec.submodule_search_locations[0]
-    parent_dir = os.path.dirname(pkg_dir)
+    pkg_dir: str = spec.submodule_search_locations[0]
+    parent_dir: str = os.path.dirname(pkg_dir)
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        archive_name = os.path.join(tmpdir, spec_name)
-        zip_path = shutil.make_archive(archive_name, "zip", parent_dir, spec_name)
-        zip_uri = Path(zip_path).as_uri()
+        archive_name: str = os.path.join(tmpdir, spec_name)
+        zip_path: str = shutil.make_archive(archive_name, "zip", parent_dir, spec_name)
+        zip_uri: str = Path(zip_path).as_uri()
         spark.addArtifacts(zip_uri, pyfile=True)
         logger.info("Uploaded %s to serverless session from %s", spec_name, pkg_dir)
 ```
@@ -320,7 +320,7 @@ def demo_session() -> None:
     enables the Databricks flag for the editing functions, which open-source Spark accepts and ignores. Where a runtime
     will not let a session set the flag, it says so instead of failing.
     """
-    spark = get_active_spark_session(HELPER_SESSION_NAME)
+    spark: SparkSession = get_active_spark_session(HELPER_SESSION_NAME)
     if not is_databricks_environment():
         spark.conf.set("spark.sql.optimizer.singleTaskExecution.enabled", "true")
     try:
@@ -337,7 +337,7 @@ def stop_session() -> None:
     if is_databricks_environment():
         print("Databricks detected; leaving the managed Spark session running.")
     else:
-        spark = get_active_spark_session(HELPER_SESSION_NAME)
+        spark: SparkSession = get_active_spark_session(HELPER_SESSION_NAME)
         spark.stop()
         get_active_spark_session.cache_clear()
 ```
