@@ -1,0 +1,222 @@
+---
+title: "Reinforcement learning in simulation: Train on fresh attempts without a second copy of the data"
+subtitle: "How a driving model learns by practicing in a simulator, and how every scored attempt reaches one governed table while the trainer is still reading."
+date: 2026-12-15
+authors: [john-spencer]
+excerpt: "How a driving model learns by practicing in a simulator, and how every scored attempt reaches one governed table while the trainer is still reading."
+tags: [multimodal, lakehouse, reinforcement-learning, streaming, postgresql, mlflow]
+include: [blog]
+kind: post
+status: preview
+series: from-dashcam-frame-to-gpu
+seriesPart: 5
+---
+
+import img0 from "./p5-r3-pr-seed.png";
+import img1 from "./p5-r8-pr-grader.png";
+import img2 from "./p5-r9b-rlmap.png";
+import img3 from "./p5-r6b-ltaprl.png";
+import img4 from "./p5-r10-pr-table.png";
+import img5 from "./p5-r12-pr-race.png";
+import img6 from "./p5-r15-pr-bus.png";
+import img7 from "./p5-r16b-rtanswer.png";
+import img8 from "./p5-r20-pr-lineage.png";
+import img9 from "./p5-r21a-traceanswer.png";
+import img10 from "./p5-r22-pr-map.png";
+
+In part 4, your driving model is post-trained on the curated dataset. Now it moves to the closed loop, the last stage of training, where thousands of simulations let the model drive, get graded and learn from its own attempts.
+
+This is part 5 of our six-part series on the multimodal lakehouse:
+
+- [Part 1: Series introduction](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction)
+- [Part 2: Land and transform](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-land-and-transform)
+- [Part 3: Mine and curate](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate)
+- [Part 4: Train](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-train)
+- **Part 5: Reinforcement learning in simulation**
+- [Part 6: Deployment](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment)
+
+## 1. How reinforcement learning works, from a recorded case to a scored attempt
+
+Practice starts from the left turn on red that the fleet recorded and your team curated in part 3. The simulator rebuilds it from the same rows in the lakehouse and replays the drive up to the moment the scenario branches off. From there the model drives, so its own choices change what it sees next, and it can try the turn as often as it needs.
+
+<img src={img0} alt="A dashcam frame of the left turn on red, recorded by the fleet and curated in part 3, becomes a simulated intersection with a simulated camera, which the model drives from attempt 1 to attempt 500" />
+*In a reactive simulator the other cars respond to the model too, so a small change in what it does plays out differently every time.*
+
+One recorded case also becomes many: the simulator can vary left_on_red_017 with a wet road, a faster car from the right or a cyclist who starts across a second earlier. Each variation gets its own scenario ID, such as left_on_red_017_wet, so the table records which variation every attempt drove.
+
+A simulator worker runs the current model through the scenario one step at a time:
+
+- The simulator renders what the car's cameras would see.
+- The model decides how to steer and brake.
+- The world moves forward a fraction of a second.
+
+One full attempt, from the stop line to the far side of the intersection, is called a rollout, and every step of it becomes a row in the table.
+
+Thousands of simulations run at once, often packed onto a few machines, all streaming steps into the same table. An attempt that crashes after a few steps can take a few kilobytes and one that runs a full minute hundreds of megabytes, so the table has to be planned around bytes rather than rows.
+
+In many setups, the camera encoder, the part of the model that turns a frame into numbers, is frozen during this stage, so its output for a frame never changes. The worker already computed those numbers to choose the action, so it saves them in the same row as an embedding, the way the fleet's frames got theirs in part 2. The trainer needs them for every step.
+
+When an attempt ends, a grader scores it:
+
+- Did the car complete the turn?
+- Did it keep clear of the cyclist in the crosswalk?
+- Was the ride smooth?
+
+That score is the reward, but the trainer learns more from how much better or worse an attempt did than expected, which is called its advantage. Some methods get the expected score from a second network, others from the average of several attempts at the same scenario, and both scores become columns beside the steps.
+
+<img src={img1} alt="A grader checks an attempt's steps, finds the turn completed, the cyclist kept clear and the ride only fairly smooth, and gives a reward of 0.82, while four attempts at the same scenario average 0.57 and get advantages from plus 0.34 to minus 0.42" />
+*In this illustrative example, attempt A scores 0.82 against the group's average of 0.57, so its advantage is +0.25.*
+
+A trainer on its own GPUs reads the newest scored attempts, updates the model and sends the new version back to the workers as a numbered checkpoint, so the workers driving checkpoint 42 move on to checkpoint 43.
+
+Older attempts came from an older model and are worth less, so the trainer wants recent ones, and some systems correct for how old each attempt is. If attempts arrive late, it either learns from older ones or waits.
+
+## 2. How reinforcement learning differs from batch training
+
+Reinforcement learning asks different things of the data than the batch training in part 4:
+
+- The data: Batch training reads a fixed, curated set from a frozen version of the table, while here the model makes its own, which changes as the model improves.
+- Reads and writes: Batch training only reads, but here attempts are written while the trainer reads.
+- Freshness: Any version will do for batch training, whereas recent attempts are worth more here.
+- Reuse: Batch training passes over the same set many times, and each attempt here is used a few times, then replaced.
+- What sets the pace: Batch training waits on the loader to read and decode, and reinforcement learning on the simulators to make attempts and get them to the trainer.
+
+On the workload map, reinforcement learning adds shapes of its own, and they're about fresh data:
+
+- Workers claim scenarios from a queue one row at a time, in milliseconds.
+- The trainer reads the newest steps within seconds.
+- In the strip of writes underneath, steps stream in from every simulation and rewards land on rows that already exist.
+
+<img src={img2} alt="The workload map, with the data a question touches across the bottom and the time to an answer up the side, where gray bubbles mark earlier shapes and red ones mark workers claiming scenarios in milliseconds and the trainer reading the newest steps in seconds, above a strip of writes" />
+*Gray bubbles are the earlier parts' lookups, searches and scans, and the red ones are new.*
+
+Those shapes lean on an operational database and streaming, working with the same governed tables.
+
+## 3. Real-time data: an operational database and streaming
+
+Thousands of simulations need a fair way to share the work, so the scenarios wait in a queue in an operational database such as PostgreSQL, which is built for many small reads and writes at once:
+
+- A worker claims a scenario by marking its row, with a lease that runs out if the worker goes quiet, so a failed machine doesn't hold a scenario forever.
+- When the attempt ends, the worker writes its status and score in that row.
+
+With LTAP, the database's storage also writes the same rows into the lake as Parquet, under the same catalog. To steer practice, your team keeps asking questions of the queue:
+
+- Which variations pass?
+- Which end in a crash?
+- Which need more attempts?
+
+Inside Postgres, those questions would compete with thousands of workers, and an export pipeline would add five minutes or more. With LTAP, they run on the lakehouse engine as soon as each transaction commits. A standard set of 22 analytics queries runs in about 5 seconds that way, against about 96 seconds inside the database, roughly 18× faster.
+
+<img src={img3} alt="Thousands of simulator workers update the scenario queue in Postgres, LTAP puts the same rows in the lake, and the lakehouse engine answers the team's questions at commit, running 22 standard analytics queries in about 5 seconds against about 96 inside the database" />
+*The team steers practice from live results, and the database stays free for the workers.*
+
+Most training systems pass attempts to the trainer through memory, the fastest path, but the team also needs a lasting record to search, learn from again and trace a model back to. That record is one governed table with a row per step:
+
+- the rendered frame, as a BLOB value (a FILE the catalog manages)
+- the scenario and the moment in it, such as left_on_red_017 at 0.2 seconds
+- the action, as steer and brake values
+- the frame embedding
+- the checkpoint that was driving, such as ckpt-42
+
+<img src={img4} alt="The rollout table, one row per step, with a BLOB frame, the scenario and time, steer and brake, the frame embedding and checkpoint ckpt-42, and empty reward and advantage cells that are filled in when the attempt ends" />
+*Each step is a full multimodal row, and its reward and advantage stay empty until the attempt ends.*
+
+Teams that run this at scale build a layer for traces and rollouts, and one way to solve it is a separate store, with its own copy and its own permissions. On the same open files, under one catalog, the model's own attempts get the same permissions, lineage and search as the fleet's recordings, with nothing to copy first.
+
+Writing that table directly is hard. With ordinary commits, each worker commits its batch of steps as a new numbered version, and only one commit can become each version.
+
+If the table is at version 14 and four workers try to commit version 15, worker 1 gets it and the other three must retry as version 16. Appends don't conflict, so nothing is lost, but with thousands of workers the retries add up, the table's log becomes the bottleneck and the newest attempts reach the table late.
+
+<img src={img5} alt="Four workers try to commit version 15 of the rollout table, where worker 1 succeeds and the other three must retry as version 16, while the trainer on another machine finds only one of its five newest attempts has landed" />
+*While the writers race for version 15, only one of the trainer's five newest attempts has landed.*
+
+Late attempts cost GPU time either way:
+
+- Wait: The trainer waits for the missing steps, leaving the most expensive GPUs in the loop idle.
+- Recompute: If the rendered frames are already in storage, the trainer runs the frozen encoder over them again, repeating the simulator's work.
+
+Committing more often doesn't help, because smaller commits fill the table with tiny files and thousands of versions, which every reader pays to work through until maintenance merges them.
+
+Streaming solves this by separating writing a step from committing it:
+
+- The workers stream their steps to a bus, a streaming service that acknowledges each step once it's in the bus's own log, so nothing is lost if a worker's machine then fails.
+- The bus commits everyone's steps to the governed table together, one version for many writers.
+
+Nobody retries, and the files stay well sized, which is the commit pattern a table format handles best: a few large commits rather than many small ones.
+
+<img src={img6} alt="Four workers stream steps to a streaming bus with a durable log, which acknowledges each one and commits steps from many workers at a time into versions 15, 16 and 17 of the rollout table" />
+*Each version carries steps from many workers, so the table's files stay healthy.*
+
+Every step passes three milestones:
+
+- **Saved:** the moment the bus acknowledges it.
+- **Readable:** moments later, by any reader on the bus, before it's committed.
+- **Versioned:** once committed, as part of a numbered version that a training run can pin and reproduce.
+
+So while checkpoint 42 is out on thousands of workers practicing the left turn on red, the trainer learns from versions 20 to 22, the ones already committed, and version 23 brings the rest.
+
+Other systems get fresh data in their own ways, and one way to solve it is a store of its own:
+
+- Some put a write-ahead log inside the file format, so a new row is searchable within milliseconds.
+- Others build a store just for traces and rollouts, where queries read the newest rows straight from the memory and disks of the machines that ingested them.
+
+The multimodal lakehouse gets fresh data onto the governed table itself, with a new table version every few seconds. A bus like this has sustained more than 12 GB/s into a single table, from 2,048 writers at once, for a full day, far more than thousands of simulations need.
+
+With the queue's rows in the lake through LTAP as well, the trainer and the team get fresh data without a second copy of it.
+
+<img src={img7} alt="Two panels compare ways to get fresh data, a store of its own and the multimodal lakehouse on the governed table, above three figures: 12 GB/s into one table from 2,048 writers, a few seconds from a step's write to a new table version, and the queue's rows fresh at commit" />
+*Steps reach a new table version within a few seconds, and the queue's rows are fresh at commit.*
+
+## 4. Finding, searching and tracing every attempt
+
+Say an engineer pastes in the ID of an attempt that swerved, 8f3c. The table is laid out by time, so on its own the lookup would search every recent file. Indexes find attempts without reading every file:
+
+- Secondary index: An index on the attempt ID, which the catalog keeps beside the table as in part 3, points straight to the file that holds 8f3c, the one from 14:07, like the index at the back of a book.
+- Full-text index: An index over the grader's notes finds every attempt that mentions a cyclist, skipping files that can't contain the word.
+- Vector index: An index that finds the step embeddings closest to an example can be kept in sync as rows are committed, so an engineer can find near misses at the crosswalk from earlier in the same run and catch a bad habit while the run is still going.
+
+When an attempt ends, the grader fills in its reward, and once every attempt at that scenario is in, its advantage: every step of attempt A, for example, gets a reward of 0.82 and an advantage of +0.25. One way to write them is with the efficient column updates from part 3, which write only the two score columns and don't rewrite the frames and embeddings beside them.
+
+The trainer then reads only the embeddings, actions and advantages, while the frames stay in storage.
+
+What exactly did a model learn from? Every step records the checkpoint that drove it, and each training run logs the table versions it read in MLflow.
+
+When checkpoint 43 behaves badly, its MLflow run shows it read versions 14 to 21, so the team can read those versions again for the steps checkpoint 42 drove. That returns exactly the attempts that trained it, for as long as the versions are kept.
+
+<img src={img8} alt="Rollout steps with their checkpoint and advantage beside the MLflow run that trained ckpt-43, which read versions 14 to 21 of the rollout table, and a second read of those versions for the steps driven by ckpt-42 that returns exactly those attempts" />
+*The checkpoint column and the versions logged in MLflow say which attempts trained a model.*
+
+Trace and rollout data is crowded with new ideas too. Some platforms argue that agent traces and rollouts need a store of their own, because traditional data lakes weren't built for them, and that's one way to solve it. Such a store:
+
+- reads the freshest rows straight from the machines that ingested them
+- adds its own index for full-text search and filters on large JSON payloads
+- keeps pointers to large fields, so those load only when a query asks
+- runs a loop that groups recurring failures, proposes fixes and fine-tunes a model on the best runs
+
+Those are the right needs, and on the open tables, each one has an answer:
+
+- Fresh rows stream in through the bus.
+- Full-text indexes sit beside the table, and the variant type, now in Parquet, Delta Lake and Iceberg, stores JSON in a form readers can filter without parsing every payload.
+- FILE and BLOB columns keep large fields out of the row until a query asks for them.
+- The improvement loop runs on the same tables, from this part's scored attempts to the failure checks on branches in part 6.
+
+<img src={img9} alt="A table of four needs for trace and rollout data, fresh rows, text and JSON in large payloads, large fields read only when asked, and learning from the outcomes, comparing one way to meet each in a store built for traces with the answer on the governed tables" />
+*Every need a store built for traces meets has an answer on the governed tables.*
+
+Put together, practice runs on the same governed copy as everything before it. Each candidate is evaluated against the current champion, and the best one goes back to the fleet, which records the next round of mistakes to learn from.
+
+<img src={img10} alt="The series architecture with practice built in, where fleet drives, simulation and licensed data feed land, mine, curate, train and deploy on one governed copy of the data, with the scenario queue in an operational database, checkpoints going out, rollouts coming back and the fleet's next round of mistakes returning to the start" />
+*The queue and the bus join the architecture, still on one governed copy.*
+
+## Up next
+
+[Part 6: Deployment](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment) puts the new model on the road and closes the loop, so every drive feeds the next training set. It covers where the model runs, the flywheel that turns when one copy of the data serves every workload shape, and the failures nobody sees.
+
+- [Part 1: Series introduction](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction)
+- [Part 2: Land and transform](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-land-and-transform)
+- [Part 3: Mine and curate](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate)
+- [Part 4: Train](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-train)
+- **Part 5: Reinforcement learning in simulation**
+- [Part 6: Deployment](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment)
+
+*Image credits: dashcam frames from the L2D dataset by Yaak (Apache 2.0); lidar sweeps rendered from the Boreas dataset, University of Toronto (CC BY 4.0).*
