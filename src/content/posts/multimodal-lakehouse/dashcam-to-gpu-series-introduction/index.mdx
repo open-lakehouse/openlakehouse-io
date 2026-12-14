@@ -1,0 +1,215 @@
+---
+title: "Series introduction: Train better models, faster with the multimodal lakehouse"
+subtitle: "How a self-driving model improves in a loop, why teams copy its data for every step today, and what one lakehouse table must do to serve them all."
+date: 2026-12-15
+authors: [john-spencer]
+excerpt: "How a self-driving model improves in a loop, why teams copy its data for every step today, and what one lakehouse table must do to serve them all."
+tags: [multimodal, lakehouse, ai-training-data, parquet, delta-lake, iceberg]
+include: [blog]
+kind: post
+status: preview
+series: from-dashcam-frame-to-gpu
+seriesPart: 1
+---
+
+import img0 from "./p1-4-fleet.png";
+import img1 from "./p1-3-loop.png";
+import img2 from "./p1-5-hero.jpg";
+import img3 from "./p1-8-stack-today.png";
+import img4 from "./p1-9-arch.png";
+import img5 from "./p1-10-one-table.png";
+import img6 from "./p1-10a-shapes.png";
+import img7 from "./p1-12-fmt-layers.png";
+import img8 from "./p1-13-fmt-shapes.png";
+import img9 from "./p1-13b-scanmap.png";
+import img10 from "./p1-18-journey.png";
+
+This series is about the multimodal lakehouse—what happens when you adapt a standard lakehouse for AI workloads so teams can train better models, faster, without duplicating their data.
+
+Throughout the series, we'll follow a self-driving team's workflow from ingestion through training, simulation, and deployment. The series is broken down into six parts:
+
+- Part 1: Series introduction — Train better models, faster with the multimodal lakehouse
+- [Part 2: Land and transform](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-land-and-transform)
+- [Part 3: Mine and curate](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate)
+- [Part 4: Train](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-train)
+- [Part 5: Reinforcement learning in simulation](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-reinforcement-learning)
+- [Part 6: Deployment](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment)
+
+In this first part, we'll cover the core concepts and set the stage for the rest of the series:
+
+- **Cover the background** on the data system behind a self-driving model
+- **Dive into the problems** forcing teams to copy and silo their data today
+- **Outline the solution** at a high level: the multimodal lakehouse
+- **Walk through the moving parts** of a multimodal lakehouse - data files, table format, catalog, and engine - since this is a technical series
+- **Look at the broader ecosystem** and how big data storage is evolving for multimodal data
+
+## 1. The data system behind a self-driving model
+
+With AI agents writing more of the code, machine learning teams are bottlenecked by two things:
+
+- human attention - deciding what data matters and judging results
+- and GPUs, which only pay for themselves when they're actively training on the right data.
+
+Maintaining multiple copies of your data drains both. Engineers burn time keeping copies in sync, and GPUs sit idle waiting for data to land.
+
+To see how this plays out in practice, imagine you run the team that trains the driving model for a fleet of self-driving cars:
+
+- Every day, the fleet uploads dashcam video, 3D lidar sweeps of the road, and telemetry like speed, steering, and braking.
+- Given a dashcam frame, the car's current speed, and the next turn on the route, your model predicts what the car should do over the next three seconds.
+
+<img src={img0} alt="The fleet's daily data: a dashcam view of an intersection, a lidar point cloud of a street, and telemetry curves for speed, steering and braking" />
+*The self-driving car fleet's data mixes video, 3D lidar sweeps and the car's own telemetry.*
+
+Your goal is to turn this into a flywheel. The fleet collects drives, engineers find the cases the model gets wrong, the model trains on them, and a new version ships back to the cars. The faster that loop turns, the faster the model improves. Today, though, every step in that loop gets stuck waiting on another copy of the data.
+
+<img src={img1} alt="A loop of four steps, Collect, Find, Train and Ship, with a red copy tag on each arrow between them" />
+*Each arrow in the loop is a copy of the data today slowing down the flywheel*
+
+Right now, for example, the model has started hesitating at intersections. The culprits are rare edge cases - like making a left turn on red from one one-way street onto another, which is legal in many places once the road is clear.
+
+<img src={img2} alt="A dashcam view of an intersection with one red traffic light boxed in red" />
+*The team needs more rare cases like this left turn on red.*
+
+Because the first version of the model is already pretrained on the fleet's ordinary driving, this series focuses on post-training: hunting down those rare failure cases and teaching the model to handle them. Post-training runs in two loops:
+
+- Open loop: The model replays recorded drives and learns to imitate the human driver. Because its decisions don't change what happens next in the recording, it can only ever be as good as the drives it copies.
+- Closed loop: A simulator recreates those same scenarios and lets the model actually drive, scoring each attempt from a crash to a clean pass so it can learn from its own mistakes.
+
+Most of what we'll cover applies to pretraining, too. Both stages read from the exact same tables - pretraining just scans nearly all of the data, while post-training pulls small, carefully chosen slices of it over and over again.
+
+## 2. The problems forcing teams to copy and silo their data today
+
+The fleet data is different from traditional analytics data - both in size and in how it's used.
+
+- Analytics: A data warehouse usually stores numbers and short strings. A typical query scans millions of rows to return a small summary.
+- Classical ML: Models like recommendation engines train on rows of features that can often fit right in memory.
+- LLMs and multimodal AI: These models train on petabytes of data - including unstructured data like images, audio, and video
+
+Storage formats have been historically optimized for the first two workloads. Now when teams had to deal with multimodal data they faced paper cuts that forced them to copy their data into a separate system for every stage of the pipeline:
+
+- **Land:** Raw drives sit in object storage.
+- **Mine:** Metadata goes into a warehouse, embeddings (the lists of numbers used to find similar frames) go into a vector database, and the frames themselves sit in yet more object storage.
+- **Curate:** The training set gets exported into a feature store.
+- **Train:** The training job reads another copy altogether, converted into its own specialized file format.
+- **Deploy:** Evaluation runs in a separate warehouse of its own.
+
+<img src={img3} alt="A five-step pipeline, Land, Mine, Curate, Train and Deploy, with a different storage system under each step and a red copy arrow between each pair" />
+*Each step has its own copy, and the copies are kept consistent by hand.*
+
+When engineers feel like they need a separate system and their own copy of the data just to perform a certain step of the process - whether that's curating data, training on GPUs, or serving - it creates a mess of duplicated permissions, extra latency, and ongoing maintenance.
+
+In the worst case, teams end up running slow, expensive joins across isolated silos just to stitch back together data that never should have been split up in the first place.
+
+The multimodal lakehouse fixes this by bringing all of those workloads back to a single, governed copy of the data.
+
+## 3. The solution: the multimodal lakehouse
+
+In the multimodal lakehouse, every stage of the data system for model training - including evaluation and deployment - works off that single copy under one catalog.
+
+<img src={img4} alt="The same five steps, Land, Mine, Curate, Train and Deploy, each connected to a single bar labeled One governed copy of the data" />
+*The five steps stay, but they now share one governed copy.*
+
+In practice, that means one governed dataset serves every workload. Each row in the fleet's frames table holds a frame's file, labels, and embedding.
+
+From those exact same rows, you can run a curation filter, a similarity search, or a training job - each in a line of code, without making a single copy.
+
+<img src={img5} alt="A table of dashcam frames with columns for speed, traffic light, next turn, the maneuver and an embedding, above one-line calls for curation, search and training" />
+*Curation, search, and training each read the same rows*
+
+Because each of these jobs puts very different demands on the data, we'll map them out on a simplified chart:
+
+- Horizontal axis: How much data a query touches.
+- Vertical axis: Latency (how fast you need an answer).
+- Bubble size: Throughput (how many rows or answers you need per second)
+
+<img src={img6} alt="A bubble chart with the data a question touches across the bottom and the time to an answer up the side, placing seven of the team's workloads from one row to every row" />
+*Questions about one frame need fast answers, while a training run over every frame can take hours.*
+
+Sorting workloads this way isn't new to databases. In traditional tabular data, how much of a table you touch determines a classic tradeoff: whether it's cheaper to scan the whole thing or look up specific rows. Now, that same tradeoff needs to evolve for workloads that touch unstructured data.
+
+Some jobs touch very little data and need answers fast:
+
+- Similarity search: Finding the 50 frames most similar to a left turn on red—out of thousands of candidates—needs to take seconds, because an engineer is waiting on the results.
+- Incident review: A reviewer pulling up a single frame from an incident report by its ID expects it to load almost instantly.
+- Labeling: A labeling app, where people tag details like traffic light colors, opens one frame at a time all day long.
+- Fleet monitoring: An app checking which model version is live on each car needs answers in milliseconds, many times a second.
+
+Others touch massive amounts of data and can wait longer:
+
+- Analytics: Counting how many drives stopped at a red light by city scans millions of rows, and waiting a few seconds is fine.
+- Deduplication: Clearing out near-duplicate frames means finding every frame's 20 nearest neighbors in a single batch, which can run for several minutes.
+- Training: A training job reads every frame over and over for hours—what matters here isn't latency, but raw throughput (how many rows you can stream per second).
+
+If you want to maintain a single copy of your data, that one copy has to handle both ends of this spectrum well.
+
+## 4. The moving parts of the multimodal lakehouse
+
+Outside of the engine processing the data, there are three layers we will focus on:
+
+- **Catalog:** Holds the table's name, permissions, and location.
+- **Table format:** The metadata layer that turns a folder of files into a table, telling the engine which files to open.
+- **Data files:** The actual files holding the rows themselves
+
+Delta Lake and Iceberg have become the industry standards for table formats, with Parquet as the standard for data files.
+
+Inside a Parquet file, rows are split into row groups. Each column in a row group is stored as a column chunk divided into pages, and a footer describes the whole layout.
+
+<img src={img7} alt="A stack of catalog, table format, data files and engine beside a Parquet file cut into three row groups, each holding column chunks for speed, frame embedding and traffic light" />
+*Separate column chunks let a query skip the columns it doesn't need.*
+
+The tradeoff the data file has to balance is between scan-oriented and access-oriented layouts:
+
+- Scan-oriented layouts pack many rows into large blocks so a single read from storage pulls thousands of values at once. That's ideal for dashboards scanning the speed of every drive.
+- Access-oriented layouts make it cheap to grab a single row of one column, append a new column to existing rows, or fetch one large value - the exact things training and curation do all day. The cost is larger write buffers, more files to stitch together at read time, and background compaction to merge them.
+
+<img src={img8} alt="Two views of the frames table: on the left, two small columns read across every row; on the right, two scattered rows, one image and a new embedding column highlighted" />
+*Dashboards want the left layout, and training wants the right one.*
+
+Compression is a big reason scan formats end up decoding such large chunks.
+
+- Parquet files usually turn on a general-purpose compressor, such as Snappy or Zstandard, and it works best on large pages, often a megabyte or so. To look up one frame's speed, the reader has to decompress the whole page that holds it, along with the speeds of every other frame on that page.
+- Encodings built for one column work differently. The light column only ever holds red, yellow or green, so a dictionary encoding stores those three words once and writes each frame's light as a tiny number that points to one of them. A small block of frames compresses almost as well this way, and it decodes much faster, so the reader only unpacks the small block that holds the frame it wants.
+- That's how the piece you decode can stay small even when the piece you read from storage is big, so the speed dashboard and a single-frame lookup can share the same layout.
+
+Connecting this back to the workload map, scans sit on the right:
+
+- counting drives by city and running deduplication sweep across millions of rows and want large blocks that are cheap to read sequentially
+
+Selected reads sit on the left:
+
+- looking up one frame by ID, pulling 50 frames from a search, and powering the two apps only touch a tiny slice of the table and want small pieces that are cheap to find and decode.
+
+<img src={img9} alt="The workload map again, with scans such as counting drives by city in green, selected reads such as one frame by its ID in red, and a training run half red and half green" />
+*Green marks the scans and red the selected reads, and training is both.*
+
+A training run straddles both worlds. It reads every row in the table, but in shuffled order, fetching each frame's image one at a time. Making a single copy of the data cheap for both sides of that map is the core challenge that runs through the rest of this series.
+
+## 5. Trends in the big data storage ecosystem
+
+Some newer file and table formats were built from the ground up around access-oriented workloads, making three core design choices:
+
+- Drop row groups: Reading a shuffled batch of scattered frames becomes cheap.
+- Store tables in two dimensions: Adding a new embedding for every frame writes a new file instead of rewriting the whole table.
+- Keep media and indexes inside the format: The images behind a search come straight back from the same dataset.
+
+Another approach is to keep the table format you already run - like Delta, with its transactions and snapshots - and swap only the file format underneath. Your fleet's frames table stays a single Delta table with its full history and catalog governance, while the underlying files holding frames and embeddings use whichever format fits them best.
+
+In this series, we'll focus on Parquet, Delta, and Iceberg - and how their communities are adopting the best of these ideas so the stack most teams already run can handle multimodal AI just as well as traditional analytics.
+
+<img src={img10} alt="Four cards for Land, Mine, Curate and Train, each listing what that step uses, above a dashcam frame on a timeline" />
+*From landing to training, the frame never leaves the one governed copy.*
+
+Every step works on one governed copy of the data, so an example like the left turn on red can travel from the fleet to the next training run without a single export.
+
+## Up next
+
+[Part 2: Land and transform](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-land-and-transform) picks up the first step, landing the fleet's data. It covers what large values like a dashcam frame do to a table, how the FILE type handles them, and how AI functions and declarative pipelines turn each new drive into columns a model can use.
+
+- **Part 1: Series introduction**
+- [Part 2: Land and transform](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-land-and-transform)
+- [Part 3: Mine and curate](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate)
+- [Part 4: Train](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-train)
+- [Part 5: Reinforcement learning in simulation](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-reinforcement-learning)
+- [Part 6: Deployment](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment)
+
+*Image credits: dashcam frames from the L2D dataset by Yaak (Apache 2.0); lidar sweeps rendered from the Boreas dataset, University of Toronto (CC BY 4.0).*
