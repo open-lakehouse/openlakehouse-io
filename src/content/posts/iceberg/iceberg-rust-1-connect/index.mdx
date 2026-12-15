@@ -1,0 +1,414 @@
+---
+title: "Connecting Iceberg Rust to Unity Catalog"
+subtitle: "Getting Started with Iceberg Rust, part 1 of 6"
+date: 2026-12-08
+authors: [scott-haines]
+excerpt: "Connecting iceberg-rust to Unity Catalog takes a handful of properties, and each one shows how the Iceberg REST protocol splits the work: the catalog tracks which tables exist and where their metadata is, and object storage holds every byte."
+tags: [apache-iceberg, rust, iceberg-rust, unity-catalog, iceberg-rest-catalog]
+include: [blog]
+kind: post
+status: published
+series: iceberg-rust
+seriesPart: 1
+---
+
+import fig01Stack from "./fig-01-stack.gif";
+import fig02NameMapping from "./fig-02-name-mapping.svg";
+import fig03ConfigLayers from "./fig-03-config-layers.gif";
+
+Apache Iceberg tables make sense through the lens of a catalog. In this case we're talking about the Iceberg REST Catalog (IRC), and for this series we'll be using [Unity Catalog](https://unitycatalog.io) to fulfill that need. You might be wondering why the catalog is important, and the best way to think about that is through the eyes of a pilot flying a plane. The plane has cargo, and at any given point in time the passenger manifest accurately describes the state of the plane. The pilot cares about delivering this exact set of passengers to a given destination, and no matter how many prior flights a pilot has made across countless days and countless planes, it is the role of the pilot to get to their destination.
+
+Before the plane ever leaves the gate, though, the pilot radios the control tower: which airport is this, and which frequency do we use from here on? The tower never carries a single passenger, yet it knows which planes are on the field and which flight each one is on.
+
+We can think about the pilot as a given Apache Iceberg client. Here, our pilot is iceberg-rust, from the [Apache Iceberg Rust](https://github.com/apache/iceberg-rust) project, and the tower is Unity Catalog. Before our program reads a single row, it makes that same radio call, `GET /v1/config?warehouse=unity`, and gets back the prefix for every request that follows.
+
+Getting there takes a handful of properties, and almost none of them mean what they appear to mean. The `warehouse` looks like a storage path, but it's a catalog name. The client needs S3 settings, but it must never be handed S3 keys. And `connect()` returns successfully with nothing listening at all. By the end of this post, each of those will make sense.
+
+I built the [iceberg-playground](https://github.com/open-lakehouse/iceberg-playground/tree/fe5707488337c1ec682e2fdb2ebd1151c742eb90) to introduce people to Apache Iceberg with simple-to-follow examples, which saves them time on their learning journey. Both iceberg-go and iceberg-rust are really interesting projects with a lot of momentum. This series, Getting Started with Iceberg Rust, takes the playground's six Rust lessons apart, one per post:
+
+1. Connect to the catalog (this post).
+2. Create a namespace and a table.
+3. Write data and commit it as snapshots.
+4. Scan with filters and file pruning.
+5. Travel back through snapshots.
+6. Query with SQL through Apache DataFusion.
+
+Asides that start with *New to Rust?* or *New to Iceberg?* fill in background that half of our readers already have. Skip whichever you don't need.
+
+## Run lesson 01 against a local Unity Catalog
+
+Let's start with the result, then work backward. The playground runs the whole stack in Docker Compose: Unity Catalog (UC), an S3-compatible object store called RustFS, and Postgres. The Rust lessons run on our own machine, right next to it. We'll need Docker with Compose, [`just`](https://github.com/casey/just) 1.50 or later, `curl`, `jq`, Python 3.10 or later, and Rust installed through [rustup](https://rustup.rs/). Everything in this post ran on Rust 1.100.0 (the repo pins it), the `iceberg`, `iceberg-catalog-rest`, and `iceberg-storage-opendal` crates at 0.11.0, Unity Catalog 0.8.0, RustFS 1.0.4, and Postgres 16.3.
+
+```sh
+git clone https://github.com/open-lakehouse/iceberg-playground.git
+cd iceberg-playground
+rustc --version       # confirm the pinned Rust 1.100.0 toolchain
+just up               # start UC + RustFS + Postgres, create the `unity` catalog
+just rust::lesson 01  # connect and list namespaces
+```
+
+The first `rustc` or `cargo` command in the checkout installs the pinned toolchain if we don't have it yet. Once `just up` finishes, lesson 01 prints where it's connecting and what it found:
+
+```text
+Iceberg REST catalog : http://localhost:8181/api/2.1/unity-catalog/iceberg
+warehouse (UC catalog): unity
+S3 endpoint           : http://localhost:9100
+
+0 namespace(s):
+  (none yet. Lesson 02 creates one.)
+```
+
+Three lines of configuration, then an empty catalog. That's exactly right for now, because lesson 02 creates the namespace and table the rest of the series builds on. If we'd rather skip `just`, running `cargo run --example 01_connect` from the `rust/` directory does the same thing, since the crate reads the repo-root `.env` on its own.
+
+## The catalog knows, storage holds
+
+So what did we just talk to? Four pieces, and only one of them is our code. iceberg-rust runs on the host. Unity Catalog serves the Iceberg REST catalog at `localhost:8181`, under `/api/2.1/unity-catalog/iceberg`. Postgres is UC's bookkeeping: catalogs, schemas, tables, grants, and, for each table, which `metadata.json` is the current one. RustFS answers the S3 API at `localhost:9100` and holds every byte.
+
+<Figure src={fig01Stack} alt={"An animation of the local stack: iceberg-rust on the host calls Unity Catalog's Iceberg REST endpoint on port 8181, starting with GET /v1/config?warehouse=unity and then loadTable and a commit, while Unity Catalog keeps its records in Postgres and writes every metadata.json to object storage. iceberg-rust reads and writes the table's files in object storage directly, with credentials Unity Catalog vends."} />
+
+*The catalog and the bytes live in different places, and iceberg-rust talks to both.*
+
+Who writes what is where the design shows itself. Unity Catalog writes each table's `metadata.json` itself, when the table is created and again on every commit, and it records which one is current. That's the tower keeping its log of which flight each plane is on. iceberg-rust writes everything else: the data files, plus the manifests and manifest lists that point to them (part 3 takes those apart). To read or write those files, the client goes straight to object storage, with short-lived credentials Unity Catalog vends for each table.
+
+That split is the mental model for this whole series, so let's give it a rule of thumb: **the catalog knows, storage holds**. The catalog knows which tables exist and where each one's current metadata lives. Storage holds every byte, and the RustFS console at `http://localhost:9101` lets us browse it directly.
+
+*New to Iceberg?* The REST catalog is an HTTP API defined by the [Iceberg REST Catalog spec](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/open-api/rest-catalog-open-api.yaml), an OpenAPI document in the Apache Iceberg repo. Because the protocol is the contract, the same Unity Catalog endpoint serves Apache Spark, Trino, and PyIceberg as well as iceberg-rust.
+
+*New to Rust?* iceberg-rust reaches every catalog through one trait, `iceberg::Catalog`. A trait is Rust's take on an interface, and REST, Glue, SQL, Hive Metastore, and in-memory catalogs all implement this one. Lesson 01 uses the REST implementation, `RestCatalog`.
+
+
+## Tell iceberg-rust where the catalog and storage are
+
+Before connecting, lesson 01 builds a `Config` with `Config::from_env()`. It reads environment variables first and falls back to the repo-root `.env`, the same file Docker Compose reads, so its defaults line up with the stack we just started. Those settings become catalog properties in a single function. Here's `catalog_props`, from [`rust/src/lib.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/src/lib.rs#L235-L258):
+
+```rust
+    pub fn catalog_props(&self) -> HashMap<String, String> {
+        let mut props = HashMap::from([
+            (REST_CATALOG_PROP_URI.to_string(), self.rest_uri.clone()),
+            (
+                REST_CATALOG_PROP_WAREHOUSE.to_string(),
+                self.warehouse.clone(),
+            ),
+            (S3_REGION.to_string(), self.s3_region.clone()),
+            // Use only what the catalog vends; never fall back to ~/.aws or
+            // instance metadata, which would hide a broken credential vend.
+            (S3_DISABLE_CONFIG_LOAD.to_string(), "true".to_string()),
+            (S3_DISABLE_EC2_METADATA.to_string(), "true".to_string()),
+        ]);
+        if let Some(token) = &self.token {
+            props.insert("token".to_string(), token.clone());
+        }
+        if let Some(endpoint) = &self.s3_endpoint {
+            props.insert(S3_ENDPOINT.to_string(), endpoint.clone());
+            // `localhost:9100/<bucket>`: virtual-hosted `<bucket>.localhost`
+            // does not resolve.
+            props.insert(S3_PATH_STYLE_ACCESS.to_string(), "true".to_string());
+        }
+        props
+    }
+```
+
+Each constant names a property key, and together they say only what the client can know:
+
+| Property | Our value | Why |
+|---|---|---|
+| `uri` | `http://localhost:8181/api/2.1/unity-catalog/iceberg` | Where UC serves the Iceberg REST catalog. It stops at `/iceberg`. We never add `catalogs/unity` ourselves. |
+| `warehouse` | `unity` | A Unity Catalog catalog name, not a storage path. |
+| `s3.region` | `us-east-1` | Used when the catalog doesn't vend a region. |
+| `s3.disable-config-load`, `s3.disable-ec2-metadata` | `true` | No falling back to `~/.aws` or instance metadata. |
+| `token` | only with auth on | Sent as an `Authorization: Bearer` header. |
+| `s3.endpoint`, `s3.path-style-access` | `http://localhost:9100`, `true` | Where the client reaches S3, path style, because `<bucket>.localhost` doesn't resolve. |
+
+The fallbacks are off on purpose. In the code's own words, falling back to `~/.aws` or instance metadata "would hide a broken credential vend." If Unity Catalog ever fails to hand us credentials, we want a loud failure, not a quiet success with whatever keys happen to sit on the machine. And notice what's missing from the list entirely: S3 credentials. We'll come back to why once we get to who gets the last word.
+
+## Building the catalog sends nothing
+
+With properties in hand, lesson 01 builds the catalog. Most of us would expect a connection to open right here, and it's exactly where nothing happens. From [`rust/examples/01_connect.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/01_connect.rs#L32-L43):
+
+```rust
+    // Building the catalog does no I/O; the config handshake runs lazily on
+    // the first call below.
+    let catalog = connect(&config).await?;
+
+    let namespaces = catalog.list_namespaces(None).await.with_context(|| {
+        format!(
+            "listing namespaces in warehouse `{}`. Is Unity Catalog reachable at {} (`just up` \
+             starts the local stack)? With auth enabled, is there a token (UC_TOKEN, or `just \
+             login` with UC_TOKEN_SOURCE=keychain)?",
+            config.warehouse, config.uc_url
+        )
+    })?;
+```
+
+And `connect` itself, from [`rust/src/lib.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/src/lib.rs#L309-L316):
+
+```rust
+pub async fn connect(config: &Config) -> iceberg::Result<RestCatalog> {
+    RestCatalogBuilder::default()
+        .with_storage_factory(Arc::new(OpenDalStorageFactory::S3 {
+            customized_credential_load: None,
+        }))
+        .load(config.warehouse.clone(), config.catalog_props())
+        .await
+}
+```
+
+`connect` hands the builder our properties and a storage factory. Since 0.11, the core `iceberg` crate ships no object-store backends, so the playground plugs in Apache OpenDAL's S3 factory, from `iceberg-storage-opendal`, to handle every `s3://` location Unity Catalog hands out. Then `load` checks that the catalog has a name and a `uri`, and that's it. In iceberg-rust 0.11, the HTTP client waits in an empty [`OnceCell`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/catalog/rest/src/catalog.rs#L701) until the first real operation builds it.
+
+*New to Rust?* `#[tokio::main]` runs `main` as an async function on the Tokio runtime, and `.await` waits for a future to finish. `connect` is async, yet it awaits nothing on the network. The `?` after each call passes an error up to `main`.
+
+We can prove the laziness by stopping the stack and running the lesson anyway:
+
+```sh
+just down
+(cd rust && cargo run --quiet --example 01_connect)
+```
+
+```text
+Iceberg REST catalog : http://localhost:8181/api/2.1/unity-catalog/iceberg
+warehouse (UC catalog): unity
+S3 endpoint           : http://localhost:9100
+Error: listing namespaces in warehouse `unity`. Is Unity Catalog reachable at http://localhost:8181 (`just up` starts the local stack)? With auth enabled, is there a token (UC_TOKEN, or `just login` with UC_TOKEN_SOURCE=keychain)?
+
+Caused by:
+    0: Unexpected => Failed to execute http request, source: error sending request for url (http://localhost:8181/api/2.1/unity-catalog/iceberg/v1/config?warehouse=unity)
+    1: error sending request for url (http://localhost:8181/api/2.1/unity-catalog/iceberg/v1/config?warehouse=unity)
+    2: client error (Connect)
+    3: tcp connect error
+    4: Connection refused (os error 61)
+```
+
+The configuration printed, and `connect` returned without complaint. The failure surfaced inside `list_namespaces`, and the URL it names isn't the namespaces route at all. It's `/v1/config?warehouse=unity`, the first request iceberg-rust sends. (`os error 61` is macOS's code for a refused connection. Linux reports 111.) That's why lesson 01 attaches its hint to the first real call: a misconfigured catalog never fails where we build it. Run `just up` again before moving on. `just down` keeps the data.
+
+## The first request asks the catalog for its config
+
+So what is our pilot actually saying on that first radio call? With the stack back up, we can make the call ourselves:
+
+```sh
+UC=http://localhost:8181/api/2.1/unity-catalog/iceberg
+curl -sS "$UC/v1/config?warehouse=unity" | jq .
+```
+
+```json
+{
+  "defaults": {},
+  "overrides": {
+    "prefix": "catalogs/unity"
+  },
+  "endpoints": [
+    "GET /v1/{prefix}/namespaces",
+    "GET /v1/{prefix}/namespaces/{namespace}",
+    "HEAD /v1/{prefix}/namespaces/{namespace}",
+    "HEAD /v1/{prefix}/namespaces/{namespace}/tables/{table}",
+    "GET /v1/{prefix}/namespaces/{namespace}/tables/{table}",
+    "GET /v1/{prefix}/namespaces/{namespace}/tables/{table}/credentials",
+    "GET /v1/{prefix}/namespaces/{namespace}/views/{view}",
+    "POST /v1/{prefix}/namespaces/{namespace}/tables/{table}/metrics",
+    "GET /v1/{prefix}/namespaces/{namespace}/tables",
+    "POST /v1/{prefix}/namespaces",
+    "DELETE /v1/{prefix}/namespaces/{namespace}",
+    "POST /v1/{prefix}/namespaces/{namespace}/properties",
+    "POST /v1/{prefix}/namespaces/{namespace}/tables",
+    "POST /v1/{prefix}/namespaces/{namespace}/tables/{table}",
+    "DELETE /v1/{prefix}/namespaces/{namespace}/tables/{table}",
+    "POST /v1/{prefix}/namespaces/{namespace}/tables/{table}/unregister",
+    "POST /v1/{prefix}/tables/rename"
+  ]
+}
+```
+
+The [Iceberg REST Catalog spec](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/open-api/rest-catalog-open-api.yaml#L65-L135) is direct about this route: "All REST clients should first call this route to get catalog configuration properties from the server to configure the catalog and its HTTP client." It treats `warehouse` as an optional "warehouse location or identifier." Unity Catalog makes it required and reads it as a catalog name, so a missing or unknown one fails before anything else can:
+
+```sh
+curl -sS -w '\nHTTP %{http_code}\n' "$UC/v1/config"
+curl -sS -w '\nHTTP %{http_code}\n' "$UC/v1/config?warehouse=nope"
+```
+
+```text
+{"error":{"message":"Must supply a proper catalog in warehouse property.","type":"BadRequestException","code":400}}
+HTTP 400
+{"error":{"message":"Catalog not found: nope","type":"NoSuchNamespaceException","code":404}}
+HTTP 404
+```
+
+The spec also tells the client how to combine the pieces: "Catalog configuration is constructed by setting the defaults, then client-provided configuration, and finally overrides." Here's that rule in iceberg-rust 0.11, in [`merge_with_config`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/catalog/rest/src/catalog.rs#L299-L315) from `crates/catalog/rest/src/catalog.rs`:
+
+```rust
+    pub(crate) fn merge_with_config(mut self, mut config: CatalogConfig) -> Self {
+        if let Some(uri) = config.overrides.remove(REST_CATALOG_PROP_URI) {
+            self.uri = uri;
+        }
+
+        let mut props = config.defaults;
+        props.extend(self.props);
+        // The builder moved the client warehouse off the props; restore it
+        // between defaults and overrides (default < client < override).
+        if let Some(warehouse) = &self.warehouse {
+            props.insert(REST_CATALOG_PROP_WAREHOUSE.to_string(), warehouse.clone());
+        }
+        props.extend(config.overrides);
+
+        self.props = props;
+        self
+    }
+```
+
+Each `extend` overwrites any key that's already there, and the comment spells out the order: `default < client < override`. Unity Catalog sends no defaults and one override, `prefix`, so at the catalog layer, the server has the last word.
+
+*New to Rust?* `HashMap::extend` inserts every entry from another collection, replacing the value of any key the map already holds.
+
+From here on, iceberg-rust builds each path from the `uri`, then `v1`, then the prefix, then the route ([`url_prefixed`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/catalog/rest/src/catalog.rs#L204-L210)). That's why the next request lesson 01 sends goes to `/v1/catalogs/unity/namespaces`:
+
+```sh
+curl -sS "$UC/v1/catalogs/unity/namespaces"
+```
+
+```text
+{"namespaces":[],"next-page-token":null}
+```
+
+The `endpoints` list is the server's statement of what it supports: 17 routes on this stack, with no route for registering an existing table and none for multi-table transactions. Unity Catalog lists its write routes only while `server.iceberg-table.enabled` is on, which is the default. iceberg-rust 0.11 keeps the list, but it checks it in exactly two places: `namespace_exists` and `table_exists` use the cheap `HEAD` routes when the server advertises them and fall back to a `GET` when it doesn't. Every other call goes out whether it's listed or not.
+
+### Watch the requests with `just wire-log`
+
+We don't have to take the source's word for the order. The playground's [`just wire-log`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/README.md#watching-the-wire-just-wire-log) puts a logging proxy in front of Unity Catalog and another in front of RustFS, then runs any recipe through them:
+
+```sh
+just wire-log rust::lesson 01
+```
+
+```text
+wire-log: Iceberg REST  http://localhost:18181 -> localhost:8181
+wire-log: S3            http://localhost:19100 -> localhost:9100
+wire-log: appending to wire-log/requests.jsonl
+wire-log: running `just rust::lesson 01` with UC_URL, ICEBERG_REST_URI, S3_ENDPOINT_URL pointing at the proxies
+Iceberg REST catalog : http://localhost:18181/api/2.1/unity-catalog/iceberg
+warehouse (UC catalog): unity
+S3 endpoint           : http://localhost:19100
+[rest] GET    200 /v1/config?warehouse=unity
+[rest] GET    200 /v1/catalogs/unity/namespaces
+
+0 namespace(s):
+  (none yet. Lesson 02 creates one.)
+```
+
+That's one line per request, printed as its response comes back, so the lines land in order with the lesson's own output: the handshake, then the namespace list under the `prefix` it returned. The endpoints now name the proxies' ports, because that's where `just wire-log` points the lesson. Each request also lands in `wire-log/requests.jsonl` with its full body and every credential redacted. The rest of the series uses it whenever we want to see what went over the wire.
+
+## A warehouse is a catalog, and a namespace is a schema
+
+With the handshake done, lesson 01 walks the catalog, listing every namespace and then every table inside it ([`01_connect.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/01_connect.rs#L45-L52)):
+
+```rust
+    println!("\n{} namespace(s):", namespaces.len());
+    for ns in &namespaces {
+        let tables = catalog.list_tables(ns).await?;
+        println!("  {}", ns.join("."));
+        for t in tables {
+            println!("    └─ {}", t.name());
+        }
+    }
+```
+
+Every name in that loop is a Unity Catalog object under another name. The `warehouse` is a UC catalog, `unity`. A namespace is a UC schema, so `iceberg_rust` is `unity.iceberg_rust`. A table is a UC table whose data source format is `ICEBERG`, and because lesson 02 passes no location, UC manages where its files live. UC 0.8's [Iceberg REST API docs](https://unitycatalog.io/docs/api/iceberg/#description/introduction) describe the same mapping.
+
+<Figure src={fig02NameMapping} alt={"The loadTable request split into the uri the client sets, the v1 iceberg-rust adds, the catalogs/unity prefix the server sent, and the route. Below it, the warehouse, namespace, and table map to Unity Catalog's catalog unity, schema unity.iceberg_rust, and table unity.iceberg_rust.rides."} />
+
+*The path walks Unity Catalog's hierarchy, and only the prefix comes from the server.*
+
+Notice the `ns.join(".")`. The spec defines a namespace as a "reference to one or more levels," so iceberg-rust models it as a list. Unity Catalog maps every namespace to exactly one schema, so it accepts one level and refuses the rest:
+
+```sh
+curl -sS -X POST -H 'Content-Type: application/json' \
+  -d '{"namespace":["a","b"]}' "$UC/v1/catalogs/unity/namespaces"
+```
+
+```text
+{"error":{"message":"Nested namespaces are not supported: a.b","type":"BadRequestException","code":400}}
+```
+
+Unity Catalog's own REST API sees the same objects. After lesson 02 runs (that's part 2), `just ls` shows them from UC's side:
+
+```sh
+just ls unity
+just ls unity iceberg_rust
+```
+
+```text
+unity.iceberg_rust
+unity.iceberg_rust.rides	ICEBERG	s3://uc-warehouse/__unitystorage/tables/33ba3e84-31ba-43c6-8829-31bc26c7fe1b
+```
+
+## Two layers of config, and who gets the last word
+
+The handshake configured the catalog, but iceberg-rust reads and writes files through a `FileIO`, and each table gets its own. The doc comment on `catalog_props` frames what happens next ([`rust/src/lib.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/src/lib.rs#L220-L234)):
+
+```rust
+    /// Properties for [`RestCatalogBuilder::load`].
+    ///
+    /// Two layers of configuration meet in every table's `FileIO`:
+    ///
+    /// 1. the per-table `config` Unity Catalog returns from `loadTable` /
+    ///    `createTable`: short-lived S3 credentials (`s3.access-key-id`,
+    ///    `s3.secret-access-key`, `s3.session-token`) and `client.region`, and
+    ///    since 0.8, for S3-compatible storage, the external location's
+    ///    `s3.endpoint` and `s3.path-style-access`;
+    /// 2. these catalog properties, which iceberg-rust layers *on top*.
+    ///
+    /// So this never sets S3 credentials: they would shadow the vended ones.
+    /// It only sets where the client reaches S3. The bundled stack vends
+    /// RustFS's in-network endpoint (`http://rustfs:9000`), which the host
+    /// cannot resolve, so `S3_ENDPOINT_URL` replaces it.
+```
+
+The spec describes that per-table `config` map as "table-specific configuration for the table's resources, including its HTTP client and FileIO" ([`LoadTableResult`](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/open-api/rest-catalog-open-api.yaml#L3493-L3540)). When we load `iceberg_rust.rides` from Unity Catalog 0.8, the map holds the vended S3 keys and session token, the token's expiry, a refresh endpoint, the region, path-style access, and an endpoint. What the spec doesn't say is who wins when the table config and the client set the same key. In iceberg-rust 0.11, `load_table` settles it in five lines ([`catalog.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/catalog/rest/src/catalog.rs#L1248-L1252)):
+
+```rust
+        let config = response
+            .config
+            .into_iter()
+            .chain(self.user_config.props.clone())
+            .collect();
+```
+
+The vended config goes in first and our properties follow it, and when a `HashMap` is collected from duplicate keys, the last one wins. At the table layer, the client gets the last word. Here's that rule doing real work on our stack:
+
+```text
+vended by UC in loadTable:   "s3.endpoint": "http://rustfs:9000"
+set by catalog_props, wins:  s3.endpoint = http://localhost:9100
+```
+
+Unity Catalog vends the address it uses itself, `rustfs:9000`, which only resolves inside Docker. Our `localhost:9100` lands on top, and that's what lets lesson 03 write from the host. The same rule is why `catalog_props` never sets S3 keys: any key we set would win over the one Unity Catalog vends.
+
+<Figure src={fig03ConfigLayers} alt={"An animation of two layers of configuration: at the catalog layer, server defaults, client properties, and server overrides merge in that order, so the server's prefix wins. At the table layer, the catalog config, the table config Unity Catalog vends, and the client's properties merge in that order, so the client's s3.endpoint replaces the vended one."} />
+
+*The same kind of merge runs twice, and the winner flips: the server at the catalog layer, the client at the table layer.*
+
+There's a principle behind that, too: I don't believe the clients should hold long-lived storage keys. Unity Catalog vends each credential for one table and for a short time (an hour on this stack), and with authorization on, it vends only as much access as the caller's privileges allow. The spec lets a client signal that it supports delegated access with an `X-Iceberg-Access-Delegation` header and leaves the choice to the server. Unity Catalog vends based on privileges either way. On our local stack, auth is off, so every caller gets full access, but the credential still reaches only this table's files: used on another table's location, it gets `AccessDenied`. [Part 3](/blog/iceberg/iceberg-rust-3-append#the-credentials-every-byte-was-written-with) opens a real `loadTable` response and follows those credentials through a write.
+
+## When the first call fails, the status code names the layer
+
+Because the handshake comes first, most connection problems surface in one place, the first call, and the status code tells us which layer to fix:
+
+| What we see | Layer | Fix |
+|---|---|---|
+| Connection refused, inside `list_namespaces` | the stack | Run `just up`. |
+| 400 "Must supply a proper catalog in warehouse property." | catalog config | Set `warehouse`. |
+| 404 "Catalog not found: …" | catalog config | Point `warehouse` at a catalog that exists. `just up` creates `unity`. |
+| 404 "Not Found" on the very first request | the URI | End `uri` at `/iceberg`, and let the server send the prefix. |
+| 401 "No authorization found." | auth, with `UC_AUTHORIZATION=enable` | Set `UC_TOKEN`. `just token` prints the local admin token. |
+| "invalid URL, scheme is not http" with an `https://` URI | the client build | Turn on a TLS feature for reqwest 0.12, as the playground's `Cargo.toml` does. |
+
+One habit saves the most time: read the `Caused by:` lines, not the hint. Lesson 01's hint is the same for every failure, so with `UC_ICEBERG_CATALOG=nope` it still asks whether Unity Catalog is reachable. The cause underneath carries the status and the server's own JSON:
+
+```text
+Caused by:
+    Unexpected, context: { status: 404 Not Found, headers: {"server": "Armeria/1.41.1", "date": "Fri, 11 Dec 2026 00:24:48 GMT", "content-length": "92", "content-type": "application/json"}, json: {"error":{"message":"Catalog not found: nope","type":"NoSuchNamespaceException","code":404}} } => Received response with unexpected status code
+```
+
+When the cause isn't that clear, replay the request with `curl`, as we've done throughout. Unity Catalog 0.8 logs server errors (5xx) with their cause to `just logs unitycatalog`, but it doesn't log client errors (4xx) at all, so for a 400 or a 404, the response body is the whole story.
+
+## What we covered, and where part 2 goes
+
+During our time together in this post, we connected iceberg-rust to Unity Catalog and took apart every property that made it work. We mapped the stack and gave it a rule of thumb: the catalog knows, storage holds. We set the handful of properties the client needs, and left out the one it never should. We proved that building the catalog sends nothing and that the handshake, `GET /v1/config`, comes first. We read that handshake against the IRC spec, matched each Iceberg name to a Unity Catalog object, and followed both layers of configuration to see who gets the last word in each.
+
+Back in the cockpit, our pilot has made its first radio call and has its frequency. What's missing is a plane. In [part 2](/blog/iceberg/iceberg-rust-2-create-table), we create the `iceberg_rust.rides` table and see why every column carries a field ID that stays put no matter what we call it. To get a head start, run `just rust::lesson 02` in the [playground](https://github.com/open-lakehouse/iceberg-playground/tree/fe5707488337c1ec682e2fdb2ebd1151c742eb90).

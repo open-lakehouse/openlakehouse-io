@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1060" viewBox="0 0 2000 1060" role="img" aria-labelledby="p4f2-title p4f2-desc">
+  <title id="p4f2-title">Pruning is a range check on each file's bounds</title>
+  <desc id="p4f2-desc">Each data file's bounds, from its manifest entry, drawn as ranges against lesson 04's two filters. In the pruned plan, ride_id in [200, 300), the greater-or-equal check compares each file's upper bound and the less-than check its lower bound: file 1 (…0e6b…) spans ride_id 100 to 104, and its upper bound 104 is below 200, so it can't match and is skipped; file 2 (…110e…) spans 200 to 204, so it might match and is read. In the filtered scan, fare_usd &gt; 20 AND city IS NOT NULL, both files span fare_usd 12.5 to 64.25, so the upper bound 64.25 is above 20, and each file has 1 null city out of 5 values, so neither check can rule either file out, and both files are read.</desc>
+  <defs>
+    <radialGradient id="p4f2-glow-tl" cx="0" cy="0" r="1000" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#20344b"/>
+      <stop offset="1" stop-color="#0a0f16" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="p4f2-glow-tr" cx="2000" cy="0" r="820" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#211a1c"/>
+      <stop offset="1" stop-color="#0a0f16" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="p4f2-glow-br" cx="2000" cy="1060" r="700" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#121720"/>
+      <stop offset="1" stop-color="#0a0f16" stop-opacity="0"/>
+    </radialGradient>
+    <style>
+      .title { font: 700 34px Inter, "Helvetica Neue", Arial, sans-serif; fill: #ffffff; }
+      .sub { font: 400 22px Inter, "Helvetica Neue", Arial, sans-serif; fill: #a7afbc; }
+      .mono { font: 400 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #e0e5f3; }
+      .mono-sub { font: 400 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #a7afbc; }
+      .label { font: 400 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #a7abbe; }
+      .pill-text { font: 700 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #b9dfff; }
+      .card { fill: #0b101c; stroke: #333744; stroke-width: 2; }
+      .range-hl { fill: #020614; stroke: #527496; stroke-width: 2; }
+      .ghost { fill: none; stroke: #595a62; stroke-width: 1.5; stroke-dasharray: 6 5; }
+      .window { fill: #040910; stroke: #6d7e91; stroke-width: 1.5; }
+      .axis { fill: none; stroke: #595a62; stroke-width: 2; }
+    </style>
+  </defs>
+
+  <g id="background">
+    <rect width="2000" height="1060" fill="#0a0f16"/>
+    <rect width="2000" height="1060" fill="url(#p4f2-glow-tl)"/>
+    <rect width="2000" height="1060" fill="url(#p4f2-glow-tr)"/>
+    <rect width="2000" height="1060" fill="url(#p4f2-glow-br)"/>
+  </g>
+
+  <!-- Band 1 plots ride_id 0..320 on x 480..1840 (4.25 px per unit): 100 → 905, 104 → 922,
+       200 → 1330, 204 → 1347, 300 → 1755. -->
+  <g id="pruned-plan">
+    <rect class="card" x="56" y="56" width="1888" height="430" rx="24"/>
+    <text class="title" x="93" y="116">Lesson 04's pruned plan</text>
+    <text class="sub" x="93" y="154"><tspan class="mono-sub">ride_id in [200, 300)</tspan> · <tspan class="mono-sub">&gt;=</tspan> checks each file's upper bound, <tspan class="mono-sub">&lt;</tspan> its lower bound</text>
+
+    <rect class="window" x="1330" y="190" width="425" height="206" rx="12"/>
+    <text class="pill-text" x="1346" y="220">ride_id in [200, 300)</text>
+
+    <g id="pruned-file-1">
+      <text class="mono" x="93" y="264">file 1 · …0e6b…</text>
+      <text class="label" x="93" y="292">can't match: 104 &lt; 200</text>
+      <rect class="ghost" x="905" y="242" width="17" height="30" rx="4"/>
+      <text class="mono" x="938" y="264">100 … 104</text>
+    </g>
+    <g id="pruned-file-2">
+      <text class="mono" x="93" y="344">file 2 · …110e…</text>
+      <text class="label" x="93" y="372">might match: 200 … 204</text>
+      <rect class="range-hl" x="1330" y="322" width="17" height="30" rx="4"/>
+      <text class="mono" x="1363" y="344">200 … 204</text>
+    </g>
+
+    <path class="axis" d="M 480 420 L 1840 420"/>
+    <path class="axis" d="M 480 412 L 480 428 M 905 412 L 905 428 M 1330 412 L 1330 428 M 1755 412 L 1755 428"/>
+    <text class="label" x="480" y="456" text-anchor="middle">0</text>
+    <text class="label" x="905" y="456" text-anchor="middle">100</text>
+    <text class="label" x="1330" y="456" text-anchor="middle">200</text>
+    <text class="label" x="1755" y="456" text-anchor="middle">300</text>
+    <text class="label" x="460" y="427" text-anchor="end">ride_id</text>
+  </g>
+
+  <!-- Band 2 plots fare_usd 0..70 on x 480..1840 (19.4286 px per unit): 12.5 → 722.86,
+       20 → 868.57, 40 → 1257.14, 60 → 1645.71, 64.25 → 1728.29. -->
+  <g id="filtered-scan">
+    <rect class="card" x="56" y="518" width="1888" height="486" rx="24"/>
+    <text class="title" x="93" y="578">Lesson 04's filtered scan</text>
+    <text class="sub" x="93" y="616"><tspan class="mono-sub">fare_usd &gt; 20 AND city IS NOT NULL</tspan> · <tspan class="mono-sub">&gt;</tspan> checks the upper bound; <tspan class="mono-sub">IS NOT NULL</tspan> rules out only all-null columns</text>
+
+    <rect class="window" x="868.57" y="652" width="971.43" height="248" rx="12"/>
+    <text class="pill-text" x="884.57" y="682">fare_usd &gt; 20</text>
+
+    <g id="filtered-file-1">
+      <text class="mono" x="93" y="738">file 1 · …0e6b…</text>
+      <text class="label" x="93" y="766">might match: 64.25 &gt; 20</text>
+      <text class="label" x="93" y="794">city: 1 null of 5</text>
+      <rect class="range-hl" x="722.86" y="716" width="1005.43" height="30" rx="4"/>
+      <text class="mono" x="742" y="738">12.5 … 64.25</text>
+    </g>
+    <g id="filtered-file-2">
+      <text class="mono" x="93" y="840">file 2 · …110e…</text>
+      <text class="label" x="93" y="868">might match: 64.25 &gt; 20</text>
+      <text class="label" x="93" y="896">city: 1 null of 5</text>
+      <rect class="range-hl" x="722.86" y="818" width="1005.43" height="30" rx="4"/>
+      <text class="mono" x="742" y="840">12.5 … 64.25</text>
+    </g>
+
+    <path class="axis" d="M 480 930 L 1840 930"/>
+    <path class="axis" d="M 480 922 L 480 938 M 868.57 922 L 868.57 938 M 1257.14 922 L 1257.14 938 M 1645.71 922 L 1645.71 938"/>
+    <text class="label" x="480" y="966" text-anchor="middle">0</text>
+    <text class="label" x="868.57" y="966" text-anchor="middle">20</text>
+    <text class="label" x="1257.14" y="966" text-anchor="middle">40</text>
+    <text class="label" x="1645.71" y="966" text-anchor="middle">60</text>
+    <text class="label" x="460" y="937" text-anchor="end">fare_usd</text>
+  </g>
+</svg>

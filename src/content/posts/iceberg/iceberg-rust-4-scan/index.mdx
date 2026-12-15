@@ -1,0 +1,313 @@
+---
+title: "Scanning an Iceberg Table from Rust"
+subtitle: "Getting Started with Iceberg Rust, part 4 of 6"
+date: 2026-12-11
+authors: [scott-haines]
+excerpt: "An iceberg-rust scan decides which files to read before it opens any of them: the manifests list every data file with per-column bounds and null counts keyed by field ID, so planning runs on metadata alone, and only the files that might match are read."
+tags: [apache-iceberg, rust, iceberg-rust, unity-catalog, scan-planning]
+include: [blog]
+kind: post
+status: published
+series: iceberg-rust
+seriesPart: 4
+---
+
+import fig01ScanPlanning from "./fig-01-scan-planning.gif";
+import fig02FileBounds from "./fig-02-file-bounds.svg";
+import fig03TwoFilters from "./fig-03-two-filters.svg";
+
+Back in [part 1](/blog/iceberg/iceberg-rust-1-connect), our pilot started from a simple truth: at any given point in time, the passenger manifest accurately describes the state of the plane. Here's where that line earns its keep. When the tower radios to ask whether anyone booked through Boston is aboard, nobody walks the aisle checking boarding passes. The crew reads the manifest.
+
+Iceberg's manifests (yes, the same word) do that job for a table, one level up. They don't list rows. They list data files, and for each file they record how many rows it holds and, column by column, the smallest value, the largest value, and how many nulls. A scan reads those numbers first, and a file whose numbers can't match the filter never gets opened.
+
+In [part 3](/blog/iceberg/iceberg-rust-3-append), lesson 03 ran twice and committed two snapshots: rides 100 to 104, then rides 200 to 204, each batch in its own Parquet file. Each commit added a manifest and a manifest list, written by our client, iceberg-rust from the Apache Iceberg Rust project, and a new `metadata.json`, written by Unity Catalog (UC). Lesson 04 reads them back three ways, and one line of its output hides most of the story: `plan reads 1 of 2 data file(s)`. How did iceberg-rust know which file to skip without opening it? Where does that knowledge live? And why did the lesson's last scan, which has a filter of its own, still open both files?
+
+In this post, we follow a scan in the order it runs: building it, planning it from metadata, pruning files by their stats, and reading what's left. The *New to Rust?* and *New to Iceberg?* asides work as they did in part 1.
+
+## Run lesson 04 against the two snapshots from part 3
+
+With the stack up, and lessons 02 and 03 behind us (lesson 03 twice), lesson 04 takes one command. Versions are the same as in part 1.
+
+```sh
+just rust::lesson 04
+```
+
+The first scan reads everything:
+
+```text
+full scan: 10 rows in 2 batch(es)
++---------+----------+------+-----------------------------+-------------+----------+
+| ride_id | rider    | city | pickup_at                   | distance_km | fare_usd |
++---------+----------+------+-----------------------------+-------------+----------+
+| 200     | ada      | SF   | 2026-12-12T00:20:07.566815Z | 3.2         | 12.5     |
+| 201     | grace    | NYC  | 2026-12-12T00:19:07.566815Z | 11.0        | 31.0     |
+| 202     | linus    |      | 2026-12-12T00:18:07.566815Z | 0.8         |          |
+| 203     | margaret | SF   | 2026-12-12T00:17:07.566815Z | 25.4        | 64.25    |
+| 204     | ken      | BOS  | 2026-12-12T00:16:07.566815Z | 7.7         | 19.9     |
+| 100     | ada      | SF   | 2026-12-12T00:20:06.891606Z | 3.2         | 12.5     |
+| 101     | grace    | NYC  | 2026-12-12T00:19:06.891606Z | 11.0        | 31.0     |
+| 102     | linus    |      | 2026-12-12T00:18:06.891606Z | 0.8         |          |
+| 103     | margaret | SF   | 2026-12-12T00:17:06.891606Z | 25.4        | 64.25    |
+| 104     | ken      | BOS  | 2026-12-12T00:16:06.891606Z | 7.7         | 19.9     |
++---------+----------+------+-----------------------------+-------------+----------+
+```
+
+Then come the pruned plan and the filtered scan:
+
+```text
+ride_id in [200, 300): plan reads 1 of 2 data file(s)
+  s3://uc-warehouse/__unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/data/lesson03-01a2679f-110e-77a5-b8a4-d53df9733a52-00000.parquet (5 rows in file)
+
+fare_usd > 20 AND city IS NOT NULL:
++---------+----------+------+----------+
+| ride_id | rider    | city | fare_usd |
++---------+----------+------+----------+
+| 201     | grace    | NYC  | 31.0     |
+| 203     | margaret | SF   | 64.25    |
+| 101     | grace    | NYC  | 31.0     |
+| 103     | margaret | SF   | 64.25    |
++---------+----------+------+----------+
+```
+
+Three things in that output need explaining. The rides from the second append, the 200s, came back before the 100s. The second scan settled on one file out of two without reading either. And the third scan returned 4 rows drawn from both files. One detail first: the filter's range starts at 200 because lesson 04 asks [`latest_batch`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/src/lib.rs#L62-L73) for the highest `playground.batch` lesson 03 stamped on the table's snapshots, not for the number of snapshots, so other writers can't throw it off.
+
+## A scan is planned from metadata alone
+
+The full scan is the whole API in miniature. From [`rust/examples/04_scan.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/04_scan.rs#L35-L46):
+
+```rust
+    // ---- 1. Full scan ---------------------------------------------------------
+    let batches: Vec<RecordBatch> = table
+        .scan()
+        .select_all()
+        .build()?
+        .to_arrow()
+        .await?
+        .try_collect()
+        .await?;
+    let rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
+    println!("full scan: {rows} rows in {} batch(es)", batches.len());
+    println!("{}", pretty_format_batches(&batches)?);
+```
+
+`scan()` hands us a builder, `build()` turns it into a `TableScan`, and `to_arrow()` starts reading. Except it doesn't read first. It plans first. In iceberg-rust 0.11, the last lines of `to_arrow()` hand the reader whatever `plan_files()` returns ([`crates/iceberg/src/scan/mod.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/scan/mod.rs#L507-L510)):
+
+```rust
+        arrow_reader_builder
+            .build()
+            .read(self.plan_files().await?)
+            .map(|result| result.stream())
+```
+
+*New to Rust?* `to_arrow()` returns a stream, a series of `Result<RecordBatch>` values that arrive asynchronously, like an iterator we `.await`. `try_collect()`, from the `futures` crate, gathers them into a `Vec` and stops at the first error.
+
+Planning starts from metadata we already have. The `loadTable` response carried the table's whole metadata, so iceberg-rust doesn't read a `metadata.json` from storage at all. None of the storage requests below asks for one. That metadata names the current snapshot, the snapshot names its manifest list, the manifest list names the manifests, and the manifests name the data files. The [Iceberg spec](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md?plain=1#L838-L856) says it plainly: "Scans are planned by reading the manifest files for the current snapshot."
+
+We can watch it happen with [`just wire-log`](/blog/iceberg/iceberg-rust-1-connect#watch-the-requests-with-just-wire-log), which prints each request a lesson makes. Here are the first ones from `just wire-log rust::lesson 04` (in the `[s3]` lines, `…` is the table's location, `/uc-warehouse/__unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7`):
+
+```text
+[rest] GET    200 /v1/config?warehouse=unity
+[rest] GET    200 /v1/catalogs/unity/namespaces/iceberg_rust/tables/rides  vended credentials, expire 01:20:16
+[s3]   GET    200 …/metadata/snap-905325026931772312-0-01a2679f-1179-751b-aa6b-1bcbfc784660.avro  1,900 B down
+[s3]   GET    200 …/metadata/01a2679f-0ed5-71c8-8731-af86347dbc12-m0.avro  3,982 B down
+[s3]   GET    200 …/metadata/01a2679f-1179-751b-aa6b-1bcbfc784660-m0.avro  3,981 B down
+```
+
+Those two `[rest]` lines are all the catalog hears for the whole lesson: the handshake from part 1, then `loadTable`, which also hands over the vended credentials [part 3](/blog/iceberg/iceberg-rust-3-append#the-credentials-every-byte-was-written-with) opens up, and nothing about planning. Storage gets the rest, and its first three requests are all metadata: the manifest list of the current snapshot, `905325026931772312`, then both manifests it lists, and only after that a data file. Planning is a conversation between iceberg-rust and storage, which is part 1's rule of thumb at work: [the catalog knows, storage holds](/blog/iceberg/iceberg-rust-1-connect#the-catalog-knows-storage-holds).
+
+<Figure src={fig01ScanPlanning} alt={"An animation of how iceberg-rust plans a scan: the only catalog request is loadTable. The client then reads the manifest list and both manifests from object storage, compares each data file's ride_id bounds with the filter ride_id in [200, 300), and plans one of two files. The file whose bounds are 100 to 104 is never opened."} />
+
+*The catalog answers one request. The manifests answer the rest.*
+
+## Filters are bound to the schema before any I/O
+
+The second scan adds a filter. From [`04_scan.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/04_scan.rs#L55-L64):
+
+```rust
+    let newest_block = batch * 100;
+    let pruning = table
+        .scan()
+        .with_filter(
+            Reference::new("ride_id")
+                .greater_than_or_equal_to(Datum::long(newest_block))
+                .and(Reference::new("ride_id").less_than(Datum::long(newest_block + 100))),
+        )
+        .build()?;
+    let tasks: Vec<_> = pruning.plan_files().await?.try_collect().await?;
+```
+
+A predicate starts out unbound: a column name in a `Reference` and a typed value in a `Datum`. `build()` binds it to the snapshot's schema, and that's where mistakes surface. A misspelled column fails with `Field … not found in schema` ([`expr/term.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/expr/term.rs#L309-L338)), and a literal that can't become the column's type fails with "Can't convert datum from … type to … type." as binding converts it ([`expr/predicate.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/expr/predicate.rs#L420-L422)):
+
+```rust
+            Predicate::Binary(expr) => {
+                let bound_expr = expr.bind(schema, case_sensitive)?;
+                let bound_literal = bound_expr.literal.to(&bound_expr.term.field().field_type)?;
+```
+
+Both errors come back before a single request goes out, because everything `build()` needs is already in the loaded metadata. (That's from the source. Our capture never ran a broken filter.) Binding also simplifies what it can prove: `IS NOT NULL` on a `required` column becomes always true ([`predicate.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/expr/predicate.rs#L394-L397)). And it resolves `ride_id` to field ID 1, which matters in a moment, because the stats are filed under that number, not under the name.
+
+## Manifests carry each file's stats, by field ID
+
+So what's in a manifest? The spec calls it "an immutable Avro file that lists data files or delete files, along with each file's partition data tuple, metrics, and tracking information" ([spec](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md?plain=1#L591-L593)). The metrics are the interesting part. For each data file, an entry can record value counts, null counts, and lower and upper bounds, each a map from column ID to a value ([spec](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md?plain=1#L660-L666)). The bounds are stored in a small binary encoding: a `long` or a `double` as 8 bytes, little-endian ([spec, Appendix D](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md?plain=1#L1578-L1599)).
+
+Here's what lesson 03's two manifests hold. We copied them out of RustFS and decoded them with the `fastavro` Python library (any Avro reader will do):
+
+| | file 1 (`lesson03-…0e6b….parquet`) | file 2 (`lesson03-…110e….parquet`) |
+|---|---|---|
+| Added by snapshot | `7431236314247553165` | `905325026931772312` |
+| `record_count` | 5 | 5 |
+| `ride_id` (field 1) bounds | 100 … 104 | 200 … 204 |
+| `fare_usd` (field 6) bounds | 12.5 … 64.25 | 12.5 … 64.25 |
+| `city` (field 3) nulls | 1 | 1 |
+
+Nobody typed those numbers in. When lesson 03 wrote each Parquet file, iceberg-rust's writer took each column's statistics from the Parquet footer it had just written and filed them by field ID ([`parquet_writer.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/writer/file_writer/parquet_writer.rs#L453-L525)), and [part 3](/blog/iceberg/iceberg-rust-3-append#in-phase-one-a-stack-of-writers-puts-parquet-in-storage) follows that write. iceberg-rust keeps them the same way, as maps keyed by `i32` field IDs on each `DataFile` ([`data_file.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/spec/manifest/data_file.rs#L87-L120)). That's the payoff of [part 2](/blog/iceberg/iceberg-rust-2-create-table#a-columns-identity-is-its-field-id)'s field IDs: rename `ride_id` tomorrow, and these bounds still describe field 1.
+
+*New to Iceberg?* The decoded entries also show `"sequence_number": null`. That's not missing data. A new entry inherits its sequence number from its manifest's record in the manifest list, here 1 and 2 ([spec](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md?plain=1#L634)), and on our v3 table its `"first_row_id": null` is filled in from the manifest list too, from 0 and 5 ([part 3](/blog/iceberg/iceberg-rust-3-append#with-row-lineage-each-commit-claims-a-block-of-row-ids) covers row IDs). [Part 5](/blog/iceberg/iceberg-rust-5-time-travel#the-snapshot-list-arrives-with-the-table) leans on those numbers.
+
+## Pruning asks whether a file could match
+
+Planning turns every manifest entry into a yes-or-no question. From [`scan/mod.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/scan/mod.rs#L554-L567):
+
+```rust
+            // skip any data file whose partition data indicates that it can't contain
+            // any data that matches this scan's filter
+            if !expression_evaluator.eval(manifest_entry_context.manifest_entry.data_file())? {
+                return Ok(());
+            }
+
+            // skip any data file whose metrics don't match this scan's filter
+            if !InclusiveMetricsEvaluator::eval(
+                snapshot_bound_predicate,
+                manifest_entry_context.manifest_entry.data_file(),
+                false,
+            )? {
+                return Ok(());
+            }
+```
+
+`rides` is unpartitioned, so the first check keeps every file, and the second one does the work. `InclusiveMetricsEvaluator` compares one bound per comparison and has exactly two answers ([`inclusive_metrics_evaluator.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/expr/visitors/inclusive_metrics_evaluator.rs#L116-L130)):
+
+```rust
+        let bound = if use_lower_bound {
+            self.lower_bound(field_id)
+        } else {
+            self.upper_bound(field_id)
+        };
+
+        if let Some(bound) = bound {
+            if cmp_fn(bound, datum) {
+                return ROWS_MIGHT_MATCH;
+            }
+
+            return ROWS_CANNOT_MATCH;
+        }
+
+        ROWS_MIGHT_MATCH
+```
+
+For `>` and `>=`, it checks the file's upper bound. For `<` and `<=`, it checks the lower bound ([`inclusive_metrics_evaluator.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/expr/visitors/inclusive_metrics_evaluator.rs#L213-L247)). A missing bound means "might match." Let's run our two filters through it with the numbers from the table:
+
+- `ride_id >= 200 AND ride_id < 300`: file 1's upper bound is 104, which isn't `>= 200`, so it can't match. File 2's upper bound, 204, is, and its lower bound, 200, is `< 300`, so it might. That's the one task lesson 04 printed.
+- `fare_usd > 20 AND city IS NOT NULL`: both files top out at 64.25, so both might match on fare. `IS NOT NULL` rules a file out only when the column holds nothing but nulls ([`inclusive_metrics_evaluator.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/expr/visitors/inclusive_metrics_evaluator.rs#L171-L183)), and each file has one null `city` among five values. Both files stay.
+
+That's what *inclusive* means here: the evaluator never skips a file that holds a match, but it will happily keep a file that holds none. The spec uses the same word for partition pruning ([spec](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md?plain=1#L846)). It gives us a rule of thumb for this part: **the manifest decides, the file confirms**. The manifests decide which files get opened, and only the rows inside a file can confirm a match.
+
+<Figure src={fig02FileBounds} alt={"Each data file's bounds drawn as ranges against two filters. For ride_id in [200, 300), file 1's range of 100 to 104 ends below 200, so it can't match and is skipped, while file 2's 200 to 204 might match. For fare_usd > 20, both files span 12.5 to 64.25, and each has one null city out of five, so neither can be skipped."} />
+
+*Pruning is a range check: a filter skips a file only when the file's whole range falls outside it.*
+
+## The pruned plan never touched storage
+
+Look back at the requests, and something's missing: the pruned plan. Its `plan_files()` call needed the manifest list and both manifests, yet here's what `just wire-log` printed from the full scan's first data read to the filtered scan's last (the `…` line skips the full scan's table, and in the `[s3]` lines, `…` is the table's location again):
+
+```text
+[s3]   GET    206 …/data/lesson03-01a2679f-110e-77a5-b8a4-d53df9733a52-00000.parquet  bytes=0-2755, 2,756 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-0e6b-7720-b5ea-3331dff0f34d-00000.parquet  bytes=0-2755, 2,756 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-110e-77a5-b8a4-d53df9733a52-00000.parquet  bytes=4-522, 519 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-0e6b-7720-b5ea-3331dff0f34d-00000.parquet  bytes=4-522, 519 B down
+full scan: 10 rows in 2 batch(es)
+…
+ride_id in [200, 300): plan reads 1 of 2 data file(s)
+  s3://uc-warehouse/__unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/data/lesson03-01a2679f-110e-77a5-b8a4-d53df9733a52-00000.parquet (5 rows in file)
+[s3]   GET    206 …/data/lesson03-01a2679f-0e6b-7720-b5ea-3331dff0f34d-00000.parquet  bytes=0-2755, 2,756 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-110e-77a5-b8a4-d53df9733a52-00000.parquet  bytes=0-2755, 2,756 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-110e-77a5-b8a4-d53df9733a52-00000.parquet  bytes=179-522, 344 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-0e6b-7720-b5ea-3331dff0f34d-00000.parquet  bytes=179-522, 344 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-110e-77a5-b8a4-d53df9733a52-00000.parquet  bytes=4-178, 175 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-0e6b-7720-b5ea-3331dff0f34d-00000.parquet  bytes=4-178, 175 B down
+```
+
+The full scan read both files (the four requests before its row count), the filtered scan read both files again (the last six), and the pruned plan in between asked storage for nothing: its two lines come straight after the full scan's table. iceberg-rust had already parsed those manifests, and it kept them. Every `Table` carries an `ObjectCache`, which "Caches metadata objects deserialized from immutable files" ([`io/object_cache.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/io/object_cache.rs#L47-L54)): parsed manifest lists and manifests, up to 32 MB by default, each keyed mainly by its file's path ([`object_cache.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/io/object_cache.rs#L159-L163)):
+
+```rust
+        let key = CachedObjectKey::ManifestList((
+            snapshot.manifest_list().to_string(),
+            table_metadata.format_version,
+            snapshot.schema_id().unwrap(),
+        ));
+```
+
+Keying by path is safe because those files never change once they're written. The cache belongs to the `Table` ([`table.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/table.rs#L168-L184)). Clones of a table share it, and each `load_table` builds a fresh one ([`catalog.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/catalog/rest/src/catalog.rs#L1258-L1271)). Lesson 04 loads `rides` once and scans it three times, so it pays for the metadata once. That's a pattern worth copying in our own code: hold one loaded table for a burst of scans, and reload it when we want to see newer snapshots.
+
+## Files that survive are filtered again, row by row
+
+Planning only decides which files to open. The third scan shows what happens inside them. From [`04_scan.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/04_scan.rs#L88-L102):
+
+```rust
+    // ---- 3. Projection + row filter ---------------------------------------
+    // Files whose stats *might* match are read, then the filter is applied to
+    // rows. Only the selected columns are decoded from Parquet.
+    let filter = Reference::new("fare_usd")
+        .greater_than(Datum::double(20.0))
+        .and(Reference::new("city").is_not_null());
+    let batches: Vec<RecordBatch> = table
+        .scan()
+        .select(["ride_id", "rider", "city", "fare_usd"])
+        .with_filter(filter)
+        .build()?
+        .to_arrow()
+        .await?
+        .try_collect()
+        .await?;
+```
+
+Each planned file becomes a `FileScanTask`, and every task carries the scan's whole bound predicate, not a version trimmed for that file ([`scan/context.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/scan/context.rs#L142-L145)). The Arrow reader puts it to work twice. With row-group filtering on, which is the default, it skips any row group whose Parquet statistics can't match ([`row_filter.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/arrow/reader/row_filter.rs#L69-L90)). For the row groups it reads, it turns the predicate into a Parquet row filter that checks every row as it decodes ([`arrow/reader/pipeline.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/arrow/reader/pipeline.rs#L604-L610)):
+
+```rust
+            let row_filter = ArrowReader::get_row_filter(
+                &predicate,
+                record_batch_stream_builder.parquet_schema(),
+                &iceberg_field_ids,
+                &field_id_map,
+            )?;
+            record_batch_stream_builder = record_batch_stream_builder.with_row_filter(row_filter);
+```
+
+That's where 10 rows become 4: rides 101 and 103 pass, and so do their twins, 201 and 203. The rest fail on fare or on a missing city. The `select` plays a part too. The reader picks Parquet columns by field ID, following the spec's rule that "Columns in Iceberg data files are selected by field id" ([`pipeline.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/arrow/reader/pipeline.rs#L152-L198)), and decodes only those. In this run, though, it didn't save any I/O. The `[s3]` lines show the filtered scan fetching the same bytes from each file as the full scan did (`bytes=4-522` then, `179-522` plus `4-178` now), so we won't claim a saving here. [Part 5](/blog/iceberg/iceberg-rust-5-time-travel#reading-an-old-snapshot-reads-only-its-files) has a one-column read that fetched just 77 bytes.
+
+The `[s3]` lines explain two more details. Each file read starts with `bytes=0-2755`, the whole 2,756-byte file: to parse a Parquet footer, the reader prefetches the last 512 KiB of the file by default ([`options.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/arrow/reader/options.rs#L30-L37)), and our files are far smaller than that. And there's no `HEAD` request asking how big each file is, because the manifest already said.
+
+Then there's the order. The reader opens planned files concurrently and hands back batches as each one finishes ([`pipeline.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/arrow/reader/pipeline.rs#L89-L98)), so a scan promises no row order. In the full scan, the newer file was read first, and its rides, the 200s, printed first. When order matters, sort, or let SQL's `ORDER BY` do it in [part 6](/blog/iceberg/iceberg-rust-6-sql#run-lesson-06-and-ask-the-table-three-questions-in-sql).
+
+<Figure src={fig03TwoFilters} alt={"Where lesson 04's filters run. During planning, the manifest bounds and null counts decide which files to open: the pruned plan keeps 1 of 2 files and the filtered scan 2 of 2. While reading each planned file, the reader skips row groups whose Parquet stats can't match, then checks every row with the row filter, the only check that sees rows, and 4 of 10 rows come back."} />
+
+*Planning rules files out. Only the row filter rules rows in.*
+
+## Two filter gaps to know in iceberg-rust 0.11
+
+The playground's conformance suite tests scans too, and on this stack two of its documented filter gaps reproduce in both columns of the matrix, under iceberg-rust's in-memory catalog and under Unity Catalog:
+
+```text
+  v3_initial_default_column_is_filterable                    gap             gap
+  nan_comparisons_are_consistent                             gap             gap
+```
+
+The NaN gap returns incorrect results without an error. Iceberg says a comparison with NaN is false, but in the suite's words, "iceberg-rust's row filter treats NaN > x as true; file pruning does not," so the answer depends on whether the file got pruned. The suite's table holds rides `(1, NaN)`, `(2, 10.0)`, `(3, 20.0)`, and `(4, null)` ([`cases.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/tests/conformance/cases.rs#L606-L655)). `fare > 100` correctly returns nothing, because the file's bounds rule it out before it's read. `fare > 100 OR id > 3` can't be pruned, because ride 4 might match, so the file is read, and the NaN row comes back alongside ride 4. The playground has no guard for this, so if a floating-point column can hold NaN, test the filters we rely on.
+
+The other gap needs a column that arrived late. On v3, a column added to an existing schema can carry an `initial-default`, the value it takes in rows written before it existed ([spec](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md?plain=1#L266-L269)). Scans return that value, but pruning judges the old files by the column's missing stats, so a filter on it matches nothing. `rides` has been v3 since [part 2](/blog/iceberg/iceberg-rust-2-create-table), but every one of its columns was there from the first write, so lesson 04 never meets this gap. One more scan behavior belongs to part 5: `build()` takes its schema from the snapshot it scans ([`scan/mod.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/scan/mod.rs#L301)), not from the table's current schema.
+
+## What we covered, and where part 5 goes
+
+During our time together in this post, we followed lesson 04's scans from the API down to the bytes. We saw that `to_arrow()` plans before it reads, and that planning is a conversation between iceberg-rust and storage: the catalog answered one `loadTable`, and the manifest list and manifests did the rest. We bound a filter to the snapshot's schema before any I/O, read the per-file bounds and null counts the manifests keep by field ID, and watched the inclusive evaluator skip the one file that couldn't match. We found the cache that let the pruned plan skip storage entirely, followed the surviving files into the reader's row-group and row filters, and named two gaps worth testing for.
+
+Back in the cockpit, the crew answered the tower from the manifest without walking the aisle: the manifest decides, the file confirms. In [part 5](/blog/iceberg/iceberg-rust-5-time-travel), we hand the same scan builder a `snapshot_id` and read the table as it stood after its first flight, through that snapshot's own manifest list. To get a head start, run `just rust::lesson 05` in the [playground](https://github.com/open-lakehouse/iceberg-playground/tree/fe5707488337c1ec682e2fdb2ebd1151c742eb90).

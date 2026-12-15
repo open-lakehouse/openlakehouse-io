@@ -1,0 +1,304 @@
+---
+title: "Querying Iceberg with SQL from Rust"
+subtitle: "Getting Started with Iceberg Rust, part 6 of 6"
+date: 2026-12-13
+authors: [scott-haines]
+excerpt: "SQL through Apache DataFusion doesn't open a new path to an Iceberg table: iceberg-datafusion turns each query into iceberg-rust's own scan planning and each INSERT INTO into the same fast_append commit, so DataFusion plans the query and iceberg-rust still plans the files."
+tags: [apache-iceberg, rust, iceberg-rust, apache-datafusion, unity-catalog, sql]
+include: [blog]
+kind: post
+status: published
+series: iceberg-rust
+seriesPart: 6
+---
+
+import fig01SqlPushdown from "./fig-01-sql-pushdown.gif";
+import fig02InsertCommit from "./fig-02-insert-commit.gif";
+import fig03SeriesMap from "./fig-03-series-map.svg";
+
+Most travelers never talk to the pilot, and they don't need to talk to the tower either. They ask an app: Can Barbara get a seat on the next flight to Seattle? Why is my flight delayed? The app handles the request. Behind the scenes, software agents or a person in the loop can coordinate with the airline's systems without speaking directly to the pilot or tower. Each part handles its own work, with the app separating people from the systems that carry out their requests.
+
+[Apache DataFusion](https://datafusion.apache.org/) is our SQL front door. It's a query engine written in Rust that we embed as a library, and it takes SQL, the language most of us already speak, and turns each statement into work for iceberg-rust, the client from the [Apache Iceberg Rust](https://github.com/apache/iceberg-rust) project. That client still talks to Unity Catalog (UC) exactly the way it has all series.
+
+In [part 5](/blog/iceberg/iceberg-rust-5-time-travel), we read `iceberg_rust.rides` as of its first snapshot and listed its history with `inspect()`. Every lesson so far has used iceberg-rust's own API: builders for schemas, scans, and transactions.
+
+That's a lot of builder code for questions SQL asks in a line. Handing the table to a SQL engine raises fair questions, though. Does it still skip files the way lesson 04 did, or read everything and filter afterward? Does `INSERT INTO` commit the way lesson 03 did? What happens to a catalog named `unity`, or `Unity`, once SQL gets hold of it? And what won't SQL do for us? Lesson 06 answers each one, and since this is the last part, we'll finish with a look back over all six lessons.
+
+## Run lesson 06 and ask the table three questions in SQL
+
+Lesson 06 builds on everything before it: the stack from part 1, the table from part 2, and the two appends from part 3, so `rides` holds ten rides in two snapshots. It needs one thing the other lessons didn't, a Cargo feature, and `just rust::lesson 06` turns it on for us:
+
+```sh
+just rust::lesson 06   # builds with --features datafusion; the first build is slow
+```
+
+*New to Rust?* A Cargo feature is a compile-time switch. The playground's [`rust/Cargo.toml`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/Cargo.toml#L12-L16) declares `datafusion = ["dep:datafusion", "dep:iceberg-datafusion"]`, so the two optional dependencies, `datafusion` 54.1.0 and `iceberg-datafusion` 0.11.0, only build when a lesson asks for them. The comment there says why they're optional: DataFusion "roughly triples the first build."
+
+The lesson runs three statements and prints each one before its result:
+
+```text
+> SELECT city, count(*) AS rides, round(sum(fare_usd), 2) AS revenue FROM "unity"."iceberg_rust"."rides" GROUP BY city ORDER BY revenue DESC NULLS LAST
++------+-------+---------+
+| city | rides | revenue |
++------+-------+---------+
+| SF   | 4     | 153.5   |
+| NYC  | 2     | 62.0    |
+| BOS  | 2     | 39.8    |
+|      | 2     |         |
++------+-------+---------+
+
+> INSERT INTO "unity"."iceberg_rust"."rides" VALUES (9001, 'barbara', 'SEA', now(), 4.2, 15.75)
++-------+
+| count |
++-------+
+| 1     |
++-------+
+
+> SELECT ride_id, rider, city, fare_usd FROM "unity"."iceberg_rust"."rides" WHERE ride_id > 9000
++---------+---------+------+----------+
+| ride_id | rider   | city | fare_usd |
++---------+---------+------+----------+
+| 9001    | barbara | SEA  | 15.75    |
++---------+---------+------+----------+
+```
+
+Revenue by city covers the ten rides lesson 03 wrote, including the two with no city. The `INSERT` reports one row written, and the last query finds it. All three statements went through iceberg-rust, and the rest of this post follows them down.
+
+## Hand the catalog to DataFusion after the tables exist
+
+So how does SQL find `rides` at all? DataFusion resolves names through catalogs registered on a `SessionContext`, and `iceberg-datafusion` provides one that wraps any iceberg-rust `Catalog`. Here's the setup, from [`rust/examples/06_sql.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/06_sql.rs#L43-L46):
+
+```rust
+    let ctx = SessionContext::new();
+    let provider = IcebergCatalogProvider::try_new(catalog).await?;
+    // Register under the UC catalog's exact name, including its case.
+    ctx.register_catalog(&config.warehouse, Arc::new(provider));
+```
+
+The `catalog` it wraps is the same `RestCatalog` we've used since part 1. The mapping repeats the one [part 1 drew](/blog/iceberg/iceberg-rust-1-connect#a-warehouse-is-a-catalog-and-a-namespace-is-a-schema): the UC catalog `unity` becomes a DataFusion catalog, each namespace becomes a schema, and each table becomes a table provider.
+
+*New to Rust?* `Arc` is a reference-counted pointer. Wrapping the catalog in one lets the lesson and the provider share a single `RestCatalog` instead of building two.
+
+What's easy to miss is when that mapping gets read. `try_new` asks the catalog right then, once ([`catalog.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/integrations/datafusion/src/catalog.rs#L48-L57)):
+
+```rust
+    pub async fn try_new(client: Arc<dyn Catalog>) -> Result<Self> {
+        // TODO:
+        // Schemas and providers should be cached and evicted based on time
+        // As of right now; schemas might become stale.
+        let schema_names: Vec<_> = client
+            .list_namespaces(None)
+            .await?
+            .iter()
+            .flat_map(|ns| ns.as_ref().clone())
+            .collect();
+```
+
+Each schema provider then lists its tables the same way, and each table provider loads its table once to learn the schema. We can watch that happen before the first query runs by running the lesson under [`just wire-log`](/blog/iceberg/iceberg-rust-1-connect#watch-the-requests-with-just-wire-log), as `just wire-log rust::lesson 06`. Here are the first lines it prints, one per request:
+
+```text
+[rest] GET    200 /v1/config?warehouse=unity
+[rest] HEAD   204 /v1/catalogs/unity/namespaces/iceberg_rust/tables/rides
+[rest] GET    200 /v1/catalogs/unity/namespaces
+[rest] GET    200 /v1/catalogs/unity/namespaces/iceberg_rust/tables
+[rest] GET    200 /v1/catalogs/unity/namespaces/iceberg_rust/tables/rides  vended credentials, expire 01:20:18
+```
+
+The `HEAD` is the lesson's own `table_exists` check, and the next three requests build the provider. The last one is an ordinary `loadTable`, vended credentials and all. The source's TODO says it plainly: what the provider lists can go stale. A table created after `try_new` is invisible to it, which is why lesson 06 checks that `rides` exists first, and why we build the provider after the tables we want to query.
+
+## Quote every name, because DataFusion lowercases the rest
+
+Now look at how lesson 06 writes the table's name: `"unity"."iceberg_rust"."rides"`, with every part quoted. DataFusion's SQL parser lowercases unquoted identifiers by default ([`enable_ident_normalization`](https://github.com/apache/datafusion/blob/54.1.0/datafusion/common/src/config.rs#L273-L274) is `true`), while Unity Catalog names are case-sensitive. A catalog named `Unity`, written bare, would be looked up as `unity`, and names like `sales-eu` or `table` don't survive as bare identifiers at all. So the lesson quotes each part with two small helpers from [`rust/src/lib.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/src/lib.rs#L445-L455):
+
+```rust
+/// A fully qualified SQL table name, preserving each identifier exactly.
+/// Quote the catalog, namespace, and table separately, not the joined path.
+pub fn sql_table_name(catalog: &str, namespace: &str, table: &str) -> String {
+    [catalog, namespace, table].map(sql_ident).join(".")
+}
+
+/// Quote one SQL identifier, doubling embedded double quotes.
+/// This preserves case and handles spaces, punctuation, and SQL keywords.
+pub fn sql_ident(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+```
+
+The doc comment holds the part to remember: quote the catalog, namespace, and table separately, not the joined path. One pair of quotes around `unity.iceberg_rust.rides` would name a single identifier with dots in it. It's also why the lesson registers the provider under `config.warehouse` exactly as configured, because the quoted name has to match it character for character. The playground checks all of this without a stack: `just rust::test-sql` registers names such as `Unity`, `sales-eu`, `say "hi"`, and `table`, and asserts that each one resolves when quoted and fails when it's written bare.
+
+## DataFusion plans the query, iceberg-rust plans the files
+
+With names resolved, DataFusion plans each query. It parses the SQL, works out the aggregation and the sort, and asks the table provider for rows. That ask is where the two projects meet, and it's worth carrying away as a rule of thumb: **DataFusion plans the query, iceberg-rust plans the files.**
+
+For every scan, the table provider loads `rides` fresh from the catalog, so each query sees the current snapshot. It turns DataFusion's filters into a single iceberg-rust `Predicate`, then builds the same scan lesson 04 built by hand ([`scan.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/integrations/datafusion/src/physical_plan/scan.rs#L213-L225)):
+
+```rust
+    let scan_builder = match snapshot_id {
+        Some(snapshot_id) => table.scan().snapshot_id(snapshot_id),
+        None => table.scan(),
+    };
+
+    let mut scan_builder = match column_names {
+        Some(column_names) => scan_builder.select(column_names),
+        None => scan_builder.select_all(),
+    };
+    if let Some(pred) = predicates {
+        scan_builder = scan_builder.with_filter(pred);
+    }
+    let table_scan = scan_builder.build().map_err(to_datafusion_error)?;
+```
+
+`select` carries the projection and `with_filter` the predicate, the same two calls [part 4](/blog/iceberg/iceberg-rust-4-scan#a-scan-is-planned-from-metadata-alone) used to plan a scan from the manifests alone. How far DataFusion trusts that work comes down to one line in the table provider ([`table/mod.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/integrations/datafusion/src/table/mod.rs#L145-L151)):
+
+```rust
+    fn supports_filters_pushdown(
+        &self,
+        filters: &[&Expr],
+    ) -> DFResult<Vec<TableProviderFilterPushDown>> {
+        // Push down all filters, as a single source of truth, the scanner will drop the filters which couldn't be push down
+        Ok(vec![TableProviderFilterPushDown::Inexact; filters.len()])
+    }
+```
+
+`Inexact` means iceberg-rust uses each filter to skip whatever it can, and DataFusion still checks every row that comes back. A filter iceberg-rust can't express gets dropped from the scan, as that comment says, and DataFusion's own check still applies it. Either way the answer is correct. Pushdown only decides how much gets read.
+
+Storage shows how much. Here's the `GROUP BY` as `just wire-log` printed it: the table provider's fresh `loadTable`, then each request the client sent to RustFS, with its size and, for data files, its byte range. `…` stands for the table's location:
+
+```text
+[rest] GET    200 /v1/catalogs/unity/namespaces/iceberg_rust/tables/rides  vended credentials, expire 01:20:18
+[s3]   GET    200 …/metadata/snap-905325026931772312-0-01a2679f-1179-751b-aa6b-1bcbfc784660.avro  1,900 B down
+[s3]   GET    200 …/metadata/01a2679f-0ed5-71c8-8731-af86347dbc12-m0.avro  3,982 B down
+[s3]   GET    200 …/metadata/01a2679f-1179-751b-aa6b-1bcbfc784660-m0.avro  3,981 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-110e-77a5-b8a4-d53df9733a52-00000.parquet  bytes=0-2755, 2,756 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-0e6b-7720-b5ea-3331dff0f34d-00000.parquet  bytes=0-2755, 2,756 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-110e-77a5-b8a4-d53df9733a52-00000.parquet  bytes=179-522, 344 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-0e6b-7720-b5ea-3331dff0f34d-00000.parquet  bytes=179-522, 344 B down
+```
+
+And here's the last query, `WHERE ride_id > 9000`, with the location shortened the same way:
+
+```text
+[rest] GET    200 /v1/catalogs/unity/namespaces/iceberg_rust/tables/rides  vended credentials, expire 01:20:19
+[s3]   GET    200 …/metadata/snap-317234582405594555-0-01a2679f-3d86-7440-8bde-14ac8b4b2e01.avro  2,058 B down
+[s3]   GET    200 …/metadata/01a2679f-0ed5-71c8-8731-af86347dbc12-m0.avro  3,982 B down
+[s3]   GET    200 …/metadata/01a2679f-1179-751b-aa6b-1bcbfc784660-m0.avro  3,981 B down
+[s3]   GET    200 …/metadata/01a2679f-3d86-7440-8bde-14ac8b4b2e01-m0.avro  3,973 B down
+[s3]   GET    206 …/data/01a2679f-3d34-779f-aa1a-8c7c7c99b7b7-00000.parquet  bytes=0-2609, 2,610 B down
+[s3]   GET    206 …/data/01a2679f-3d34-779f-aa1a-8c7c7c99b7b7-00000.parquet  bytes=4-62, 59 B down
+[s3]   GET    206 …/data/01a2679f-3d34-779f-aa1a-8c7c7c99b7b7-00000.parquet  bytes=63-377, 315 B down
+```
+
+Each query starts with its own `loadTable`, so each one plans from the current snapshot. The `GROUP BY` needs only `city` and `fare_usd`, and each lesson 03 file's read starts at byte 179, past the `ride_id` and `rider` columns. The last query is part 4's pruning story, told through SQL. iceberg-rust read the manifest list and the three manifests, where each file's `ride_id` bounds live, and opened exactly one data file. The two lesson 03 files hold rides 100 to 104 and 200 to 204, so `ride_id > 9000` ruled them out without a single read.
+
+<Figure src={fig01SqlPushdown} alt={"An animation of a SQL query passing through DataFusion into iceberg-rust: DataFusion hands down the filter ride_id > 9000, and iceberg-rust loads the table from Unity Catalog, reads the manifest list and three manifests, skips both lesson 03 files by their ride_id bounds, and opens only the file holding ride 9001."} />
+
+*DataFusion hands the filter down and keeps the final say, while iceberg-rust decides which files get opened.*
+
+## INSERT INTO commits the way lesson 03 did
+
+The middle statement writes. The table provider's `insert_into` accepts appends only, loads the table fresh, and plans two steps: `IcebergWriteExec` turns DataFusion's rows into data files, and `IcebergCommitExec` commits them. The writer is lesson 03's stack, a `ParquetWriterBuilder::from_table_properties` inside a `RollingFileWriterBuilder` inside a `DataFileWriterBuilder` ([`write.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/integrations/datafusion/src/physical_plan/write.rs#L223-L251)), so it honors the same table properties, including the `zstd` codec UC set when part 2 created the table. And the commit is lesson 03's, almost line for line ([`commit.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/integrations/datafusion/src/physical_plan/commit.rs#L242-L252)):
+
+```rust
+            // Create a transaction and commit the data files
+            let tx = Transaction::new(&table);
+            let action = tx.fast_append().add_data_files(data_files);
+
+            // Apply the action and commit the transaction
+            let _updated_table = action
+                .apply(tx)
+                .map_err(to_datafusion_error)?
+                .commit(catalog.as_ref())
+                .await
+                .map_err(to_datafusion_error)?;
+```
+
+`Transaction::new`, `fast_append`, `add_data_files`, `apply`, and `commit` are the same steps [part 3](/blog/iceberg/iceberg-rust-3-append#in-phase-two-the-commit-asks-unity-catalog-to-swap-one-pointer) took apart, down to the `Transaction::commit` that reloads the table by name before it sends anything. `just wire-log` shows the `INSERT` taking those steps in the same order as lesson 03's second append (`…` is the table's location again):
+
+```text
+[rest] GET    200 /v1/catalogs/unity/namespaces/iceberg_rust/tables/rides  vended credentials, expire 01:20:18
+[s3]   PUT    200 …/data/01a2679f-3d34-779f-aa1a-8c7c7c99b7b7-00000.parquet  2,610 B up
+[rest] GET    200 /v1/catalogs/unity/namespaces/iceberg_rust/tables/rides  vended credentials, expire 01:20:18
+[s3]   GET    200 …/metadata/snap-905325026931772312-0-01a2679f-1179-751b-aa6b-1bcbfc784660.avro  1,900 B down
+[s3]   GET    200 …/metadata/01a2679f-1179-751b-aa6b-1bcbfc784660-m0.avro  3,981 B down
+[s3]   GET    200 …/metadata/01a2679f-0ed5-71c8-8731-af86347dbc12-m0.avro  3,982 B down
+[s3]   GET    200 …/metadata/snap-905325026931772312-0-01a2679f-1179-751b-aa6b-1bcbfc784660.avro  1,900 B down
+[s3]   PUT    200 …/metadata/01a2679f-3d86-7440-8bde-14ac8b4b2e01-m0.avro  3,973 B up
+[s3]   PUT    200 …/metadata/snap-317234582405594555-0-01a2679f-3d86-7440-8bde-14ac8b4b2e01.avro  2,058 B up
+[rest] POST   200 /v1/catalogs/unity/namespaces/iceberg_rust/tables/rides  requires assert-table-uuid, assert-ref-snapshot-id; updates add-snapshot, set-snapshot-ref; vended credentials, expire 01:20:19
+```
+
+`insert_into` loads the table, and the client writes the data file, 2,610 bytes of Parquet. Then `Transaction::commit` reloads the table by name, reads the parent snapshot's manifest list (twice, as lesson 03's second append did) and both of its manifests, writes a new manifest and manifest list, and sends one `POST`. That's three objects from the client, and UC wrote the next `metadata.json` itself. The `POST`'s full body is in `just wire-log`'s log, `wire-log/requests.jsonl`, and its requirements name the table we read:
+
+```json
+  "requirements": [
+    {
+      "type": "assert-table-uuid",
+      "uuid": "e127d552-65da-4138-a8aa-ef983f11233f"
+    },
+    {
+      "type": "assert-ref-snapshot-id",
+      "ref": "main",
+      "snapshot-id": 905325026931772312
+    }
+  ],
+```
+
+They're the same two as lesson 03's: the table's UUID hasn't changed, and `main` still points at the snapshot we read, lesson 03's second one. The updates are the same two as well, `add-snapshot` and `set-snapshot-ref`. The summary carries the same Iceberg counters, here `added-records` 1 and `total-records` 11, with one key fewer: DataFusion sets no snapshot properties, so there's no `playground.batch`. And because `rides` is a v3 table, the new snapshot claims its block of row IDs the way every commit has since [part 3](/blog/iceberg/iceberg-rust-3-append#with-row-lineage-each-commit-claims-a-block-of-row-ids): `first-row-id` 10 and `added-rows` 1, so Barbara's ride is row 10.
+
+Notice the data file's name: there's no `lesson03-` prefix, because `IcebergWriteExec` names its files with a bare UUIDv7 ([`write.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/integrations/datafusion/src/physical_plan/write.rs#L241-L243)). The `count` of 1 in the output is `IcebergCommitExec` reporting the rows it committed. And because the write goes through the table's `FileIO`, it uses the same short-lived vended credentials as lesson 03, so SQL doesn't hand our program any long-lived storage keys either.
+
+<Figure src={fig02InsertCommit} alt={"An animation comparing lesson 03 with INSERT INTO: both turn rows into a Parquet file with the same writer stack, write a manifest and a manifest list with fast_append, and commit with the same two requirements. Only the front door, the file-name prefix, and the snapshot summary differ."} />
+
+*Same writers, same `fast_append`, same requirements. Only the front door changes.*
+
+## Ride 9001 twice, because identifier fields describe a key but don't enforce one
+
+Run lesson 06 a second time, and two things change. The `GROUP BY` picks up Seattle, and the last query finds Barbara twice:
+
+```text
++---------+---------+------+----------+
+| ride_id | rider   | city | fare_usd |
++---------+---------+------+----------+
+| 9001    | barbara | SEA  | 15.75    |
+| 9001    | barbara | SEA  | 15.75    |
++---------+---------+------+----------+
+```
+
+In [part 2](/blog/iceberg/iceberg-rust-2-create-table#build-the-schema-with-ids-required-fields-and-a-row-key), we made `ride_id` the table's identifier field, and the `metadata.json` UC wrote records it as `"identifier-field-ids": [1]`. So why didn't anything stop the duplicate? Because the [Iceberg spec](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md#L370-L372) never promised it would. Identifier fields say which rows are "the same," but "uniqueness of rows by this identifier is not guaranteed or required by Iceberg and it is the responsibility of processing engines or data providers to enforce." The lesson's own doc comment says it in a line: identifier fields "describe a row key for engines that upsert; they are not constraints" ([`06_sql.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/06_sql.rs#L11-L12)). DataFusion's `INSERT INTO` is a plain append, so it appended.
+
+Each of those appends was its own commit, as lesson 05 shows when we run it again:
+
+```text
+4 snapshot(s), current = Some(467592153187050801)
+  seq  1  id 7431236314247553165  parent -                    append   total-records=5   row-ids=0..5
+  seq  2  id 905325026931772312   parent 7431236314247553165  append   total-records=10  row-ids=5..10
+  seq  3  id 317234582405594555   parent 905325026931772312   append   total-records=11  row-ids=10..11
+  seq  4  id 467592153187050801   parent 317234582405594555   append   total-records=12  row-ids=11..12
+```
+
+That's two snapshots from lesson 03 and two from SQL, in one chain, and [part 5](/blog/iceberg/iceberg-rust-5-time-travel#reading-an-old-snapshot-reads-only-its-files) can read any of them back. The last column tells the two Barbaras apart, too: each `INSERT` claimed a single row ID, so the first is row 10 and the second is row 11. On a v3 table, Iceberg gives every row its own ID, even while it leaves the row key unenforced.
+
+## Read metadata tables with inspect(), not SQL, in 0.11
+
+SQL can also reach Iceberg's metadata tables, but in this version it shouldn't. The schema provider lists `rides$snapshots`, `rides$manifests`, and `rides$history` next to `rides` itself ([`schema.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/integrations/datafusion/src/schema.rs#L98-L112)), so they show up as tables in SQL. In iceberg-datafusion 0.11, though, their provider ignores the projection and filters DataFusion hands it and always returns every column ([`metadata_table.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/integrations/datafusion/src/table/metadata_table.rs#L61-L69)). The lesson's doc comment spells out the result: `SELECT operation, snapshot_id ...` trips an internal assertion, and `WHERE operation = ...` compares the wrong column ([`06_sql.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/06_sql.rs#L18-L21)). Until that's fixed, read metadata tables with `table.inspect()`, as [part 5](/blog/iceberg/iceberg-rust-5-time-travel#metadata-tables-come-back-in-hash-map-order) did.
+
+## Looking back at six lessons on one table
+
+In this last part, we handed the catalog to Apache DataFusion and watched SQL turn into the same work the earlier lessons did by hand. The provider reads the catalog once. Quoted names keep their case. `SELECT` pushes its projection and filters into iceberg-rust's scan, and `INSERT INTO` commits with lesson 03's `fast_append`. DataFusion plans the query, and iceberg-rust plans the files.
+
+That completes the flight, so let's look back over the route:
+
+1. [Part 1](/blog/iceberg/iceberg-rust-1-connect#the-catalog-knows-storage-holds) connected iceberg-rust to Unity Catalog and named the rule the series kept coming back to: the catalog knows, storage holds.
+2. [Part 2](/blog/iceberg/iceberg-rust-2-create-table) created `rides` as a v3 table, with a field ID for every column and a first `metadata.json` that UC wrote itself.
+3. [Part 3](/blog/iceberg/iceberg-rust-3-append) wrote Parquet files, committed them as snapshots with optimistic concurrency, gave every row an ID, and followed the vended credentials through a write.
+4. [Part 4](/blog/iceberg/iceberg-rust-4-scan) planned scans from the manifests alone and skipped files by their stats.
+5. [Part 5](/blog/iceberg/iceberg-rust-5-time-travel) read the table as it was, snapshot by snapshot.
+6. This part put SQL on top, without a new path underneath.
+
+<Figure src={fig03SeriesMap} alt={"The series on one map: iceberg-rust on the host talks to Unity Catalog over Iceberg REST and to object storage directly. Each of the six parts covered one piece: the config handshake, creating the table, writing and committing, scanning with pruning, reading old snapshots, and SQL through DataFusion."} />
+
+*Six parts, one map: each part followed one hop of the same stack.*
+
+## Where to go from here
+
+The best next step is to run it all again, start to finish. `just rust::lessons` recreates `rides` and runs all six lessons against it, and `just wire-log rust::lessons` does the same while printing every request each lesson makes. `just test-it` runs the playground's conformance suite against the in-memory catalog and Unity Catalog side by side, then prints the gaps we've met along the way as a matrix. All three live in the [playground](https://github.com/open-lakehouse/iceberg-playground/tree/fe5707488337c1ec682e2fdb2ebd1151c742eb90).

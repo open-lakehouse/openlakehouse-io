@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1000" viewBox="0 0 2000 1000" role="img" aria-labelledby="fig02-title fig02-desc">
+  <title id="fig02-title">How Iceberg REST names map to Unity Catalog</title>
+  <desc id="fig02-desc">How Iceberg REST names map to Unity Catalog. Top: the GET request that loads iceberg_rust.rides, split into the uri the client sets (http://localhost:8181/api/2.1/unity-catalog/iceberg), the /v1/ that iceberg-rust adds, the catalogs/unity prefix the server set in its /v1/config response, and the route: namespaces/iceberg_rust, then tables/rides. Below, each Iceberg name is one Unity Catalog object. The warehouse unity is the catalog unity, a name rather than a storage path, and it comes back as the prefix. The namespace iceberg_rust is the schema unity.iceberg_rust, one level only. The table iceberg_rust.rides is the table unity.iceberg_rust.rides, format ICEBERG, type MANAGED.</desc>
+  <defs>
+    <radialGradient id="fig02-glow-tl" cx="0" cy="0" r="1000" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#20344b"/>
+      <stop offset="1" stop-color="#0a0f16" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="fig02-glow-tr" cx="2000" cy="0" r="820" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#211a1c"/>
+      <stop offset="1" stop-color="#0a0f16" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="fig02-glow-br" cx="2000" cy="1000" r="700" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#121720"/>
+      <stop offset="1" stop-color="#0a0f16" stop-opacity="0"/>
+    </radialGradient>
+    <style>
+      .title { font: 700 34px Inter, "Helvetica Neue", Arial, sans-serif; fill: #ffffff; }
+      .sub { font: 400 22px Inter, "Helvetica Neue", Arial, sans-serif; fill: #a7afbc; }
+      .mono { font: 400 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #e0e5f3; }
+      .mono-bold { font: 700 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #e0e5f3; }
+      .label { font: 400 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #a7abbe; }
+      .mono-sub { font: 400 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #a7afbc; }
+      .pill-text { font: 700 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #b9dfff; }
+      .card { fill: #0b101c; stroke: #333744; stroke-width: 2; }
+      .card-hl { fill: #0b101c; stroke: #527496; stroke-width: 2; }
+      .chip { fill: #020614; stroke: #1c212e; stroke-width: 1.5; }
+      .pill { fill: #040910; stroke: #6d7e91; stroke-width: 1.5; }
+      .wire { fill: none; stroke: #595a62; stroke-width: 2; }
+    </style>
+  </defs>
+
+  <g id="background">
+    <rect width="2000" height="1000" fill="#0a0f16"/>
+    <rect width="2000" height="1000" fill="url(#fig02-glow-tl)"/>
+    <rect width="2000" height="1000" fill="url(#fig02-glow-tr)"/>
+    <rect width="2000" height="1000" fill="url(#fig02-glow-br)"/>
+  </g>
+
+  <g id="request">
+    <rect class="card" x="56" y="56" width="1888" height="290" rx="24"/>
+    <text class="title" x="93" y="118">The request that loads iceberg_rust.rides</text>
+    <text class="sub" x="93" y="158">iceberg-rust builds its path as uri + v1 + prefix + route</text>
+
+    <text class="mono-bold" x="93" y="225">GET</text>
+    <g id="segment-uri">
+      <rect class="chip" x="145" y="197" width="722" height="42" rx="8"/>
+      <text class="mono" x="506" y="225" text-anchor="middle">http://localhost:8181/api/2.1/unity-catalog/iceberg</text>
+    </g>
+    <g id="segment-v1">
+      <rect class="chip" x="877" y="197" width="80" height="42" rx="8"/>
+      <text class="mono" x="917" y="225" text-anchor="middle">/v1/</text>
+    </g>
+    <g id="segment-prefix">
+      <rect class="pill" x="967" y="197" width="201" height="42" rx="8"/>
+      <text class="pill-text" x="1067.5" y="225" text-anchor="middle">catalogs/unity</text>
+    </g>
+    <g id="segment-namespace">
+      <rect class="chip" x="1178" y="197" width="340" height="42" rx="8"/>
+      <text class="mono" x="1348" y="225" text-anchor="middle">/namespaces/iceberg_rust</text>
+    </g>
+    <g id="segment-table">
+      <rect class="chip" x="1528" y="197" width="189" height="42" rx="8"/>
+      <text class="mono" x="1622.5" y="225" text-anchor="middle">/tables/rides</text>
+    </g>
+
+    <g id="bracket-client">
+      <path class="wire" d="M 145 249 L 145 257 L 957 257 L 957 249"/>
+      <text class="mono" x="551" y="289" text-anchor="middle">uri, then v1</text>
+      <text class="label" x="551" y="317" text-anchor="middle">set by the client</text>
+    </g>
+    <g id="bracket-server">
+      <path class="wire" d="M 967 249 L 967 257 L 1168 257 L 1168 249"/>
+      <text class="pill-text" x="1067.5" y="289" text-anchor="middle">prefix</text>
+      <text class="label" x="1067.5" y="317" text-anchor="middle">set by the server</text>
+    </g>
+    <g id="bracket-route">
+      <path class="wire" d="M 1178 249 L 1178 257 L 1717 257 L 1717 249"/>
+      <text class="mono" x="1447.5" y="289" text-anchor="middle">route</text>
+      <text class="label" x="1447.5" y="317" text-anchor="middle">namespace, then table</text>
+    </g>
+  </g>
+
+  <g id="column-headers">
+    <text class="title" x="93" y="430">Iceberg REST</text>
+    <text class="sub" x="93" y="468">what iceberg-rust sends</text>
+    <text class="title" x="1121" y="430">Unity Catalog</text>
+    <text class="sub" x="1121" y="468">what UC stores · <tspan class="mono-sub">just ls unity</tspan> shows it</text>
+  </g>
+
+  <g id="mapping-wires">
+    <path class="wire" d="M 916 557 L 1084 557"/>
+    <path class="wire" d="M 916 713 L 1084 713"/>
+    <path class="wire" d="M 916 869 L 1084 869"/>
+  </g>
+
+  <g id="row-warehouse">
+    <rect class="card-hl" x="56" y="494" width="860" height="126" rx="24"/>
+    <text class="label" x="93" y="544">warehouse =</text>
+    <text class="mono" x="238" y="544">unity</text>
+    <text class="sub" x="93" y="584">a catalog name, not a storage path</text>
+    <rect class="card-hl" x="1084" y="494" width="860" height="126" rx="24"/>
+    <text class="label" x="1121" y="544">catalog</text>
+    <text class="mono" x="1217" y="544">unity</text>
+    <text class="sub" x="1121" y="584">sent back as the prefix <tspan class="mono-sub">catalogs/unity</tspan></text>
+  </g>
+
+  <g id="row-namespace">
+    <rect class="card" x="56" y="650" width="860" height="126" rx="24"/>
+    <text class="label" x="93" y="700">namespace</text>
+    <text class="mono" x="238" y="700">iceberg_rust</text>
+    <text class="sub" x="93" y="740">the spec allows one or more levels</text>
+    <rect class="card" x="1084" y="650" width="860" height="126" rx="24"/>
+    <text class="label" x="1121" y="700">schema</text>
+    <text class="mono" x="1217" y="700">unity.iceberg_rust</text>
+    <text class="sub" x="1121" y="740">one level only: a nested one gets a 400</text>
+  </g>
+
+  <g id="row-table">
+    <rect class="card" x="56" y="806" width="860" height="126" rx="24"/>
+    <text class="label" x="93" y="856">table</text>
+    <text class="mono" x="238" y="856">iceberg_rust.rides</text>
+    <text class="sub" x="93" y="896">a namespace plus a name</text>
+    <rect class="card" x="1084" y="806" width="860" height="126" rx="24"/>
+    <text class="label" x="1121" y="856">table</text>
+    <text class="mono" x="1217" y="856">unity.iceberg_rust.rides</text>
+    <text class="sub" x="1121" y="896">format <tspan class="mono-sub">ICEBERG</tspan> · type <tspan class="mono-sub">MANAGED</tspan></text>
+  </g>
+</svg>

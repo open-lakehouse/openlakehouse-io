@@ -1,0 +1,419 @@
+---
+title: "Writing to an Iceberg Table from Rust"
+subtitle: "Getting Started with Iceberg Rust, part 3 of 6"
+date: 2026-12-10
+authors: [scott-haines]
+excerpt: "An iceberg-rust append writes invisible files first, then asks Unity Catalog to swap one pointer on the condition that nobody moved it, and every byte goes out under a short-lived credential scoped to that one table."
+tags: [apache-iceberg, rust, iceberg-rust, unity-catalog, iceberg-rest-catalog, vended-credentials]
+include: [blog]
+kind: post
+status: published
+series: iceberg-rust
+seriesPart: 3
+---
+
+import fig01TwoPhaseWrite from "./fig-01-two-phase-write.gif";
+import fig02OptimisticCommit from "./fig-02-optimistic-commit.gif";
+import fig03CredentialScope from "./fig-03-credential-scope.svg";
+
+Every pilot learns one rule early at a busy airport: one plane per runway. The tower clears a plane for the runway as it is right now, and if another plane rolls onto it in the meantime, that clearance is void, so the pilot holds and asks again. Nobody takes off on a stale clearance. And once the doors close, the flight's passenger manifest never changes. New passengers mean a new flight. The trip can be thought of as a snapshot within Apache Iceberg.
+
+Writing to an Iceberg table works the same way. Our pilot, iceberg-rust from the [Apache Iceberg Rust](https://github.com/apache/iceberg-rust) project, loads the plane on its own schedule: it writes data files to object storage whenever it likes. Nothing flies until the tower, Unity Catalog (UC), clears it. A commit is a conditional swap of one pointer, and UC refuses it if anyone moved that pointer first.
+
+In [part 2](/blog/iceberg/iceberg-rust-2-create-table), we created `iceberg_rust.rides` as a format v3 table: six fields, each with a field ID, zero snapshots, and a first `metadata.json` that UC wrote itself. This time we put rows in it and follow every request that makes them part of the table.
+
+Appending five rows looks like a single call, but it's two phases with very different guarantees, and the difference explains an orphaned file, a 409, a block of row IDs, and a second write that fails with "failed to load signing credential." There's also a promise to keep. [Part 1](/blog/iceberg/iceberg-rust-1-connect#two-layers-of-config-and-who-gets-the-last-word) showed that the client never sets S3 keys, so every byte we write goes out under a credential somebody else issued. By the end of this post, we'll have read that credential and tested how far it reaches.
+
+## Run lesson 03 twice and get two snapshots
+
+Let's start with the result. With the stack up (`just up`) and part 2's table in place (`just rust::lesson 02`), lesson 03 appends five rides:
+
+```sh
+just rust::lesson 03
+```
+
+```text
+Arrow schema derived from Iceberg (note the field IDs):
+  ride_id      Int64                        {"PARQUET:field_id": "1"}
+  rider        Utf8                         {"PARQUET:field_id": "2"}
+  city         Utf8                         {"PARQUET:field_id": "3"}
+  pickup_at    Timestamp(µs, "+00:00")      {"PARQUET:field_id": "4"}
+  distance_km  Float64                      {"PARQUET:field_id": "5"}
+  fare_usd     Float64                      {"PARQUET:field_id": "6", "doc": "fare including tip"}
+
+wrote 1 data file(s):
+  s3://uc-warehouse/__unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/data/lesson03-01a2679f-0e6b-7720-b5ea-3331dff0f34d-00000.parquet (5 rows, 2756 bytes)
+
+committed snapshot 7431236314247553165
+  playground.batch  1
+  added-records     5
+  total-records     5
+  added-data-files  1
+  total-data-files  1
+  row ids           0..5 (next-row-id is now 5)
+  metadata.json     s3://uc-warehouse/__unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/metadata/00001-266520c1-7884-4a13-8fa8-f6814ac6c69c.metadata.json
+```
+
+Run it again, and the end of the output moves along:
+
+```text
+committed snapshot 905325026931772312
+  playground.batch  2
+  added-records     5
+  total-records     10
+  added-data-files  1
+  total-data-files  2
+  row ids           5..10 (next-row-id is now 10)
+  metadata.json     s3://uc-warehouse/__unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/metadata/00002-e27886c1-b232-45f6-9c8f-14b30a4a4cd0.metadata.json
+```
+
+Each run wrote one Parquet file of five rows, 2,756 bytes, and committed one snapshot. The batch number went from 1 to 2, `total-records` from 5 to 10, `row ids` from `0..5` to `5..10`, and the table's current `metadata.json` from `00001-…` to `00002-…`. The Arrow fields at the top carry part 2's field IDs, 1 through 6, and the `row ids` line is new with v3 ([more on it below](#with-row-lineage-each-commit-claims-a-block-of-row-ids)). (Run 2 printed `fare_usd`'s two metadata keys in the other order: they live in a `HashMap`, whose order Rust doesn't promise.)
+
+Everything in this post comes from one run of the series on 2026-12-12, with Unity Catalog 0.8.0 and the `iceberg` crates at 0.11.0 (part 1 lists every version). For the wire-level views, we ran the lessons under the playground's [`just wire-log`](/blog/iceberg/iceberg-rust-1-connect#watch-the-requests-with-just-wire-log), which prints a line for every request to UC and RustFS and redacts every credential. The lessons' own output is the same either way.
+
+## An append is two phases, and only the second one counts
+
+So what actually happened in those runs? Lesson 03's doc comment says it plainly: writing to Iceberg happens in two phases. Phase one writes data files. They land in object storage, but no reader can see them yet, because nothing in the table's metadata points at them. Phase two commits. It writes a new snapshot that does point at them, then makes that snapshot current with one atomic swap of the table's metadata pointer. Readers see all of the new files at once, or none of them.
+
+That gives us this part's rule of thumb: **nothing is in the table until the swap**. It's part 1's [the catalog knows, storage holds](/blog/iceberg/iceberg-rust-1-connect#the-catalog-knows-storage-holds) with a clock attached. Storage holds the new bytes first, and the catalog only learns about them at the swap. If the swap never happens, the files sit in storage as orphans, and no query ever sees them.
+
+*New to Iceberg?* A table's metadata is a tree. The current `metadata.json` lists snapshots, each snapshot points at one manifest list, the manifest list names manifests, and each manifest names data files along with statistics for every column. Part 4 reads that tree from the top down. Today we build it from the bottom up.
+
+<Figure src={fig01TwoPhaseWrite} alt={"An animation of lesson 03's append on the local stack: iceberg-rust writes the Parquet file, then reloads the table and writes the manifest and the manifest list to object storage, and only then posts the commit. Unity Catalog writes the next metadata.json itself and swaps the table's pointer in Postgres."} />
+
+*The client writes three files before anyone can see them, and only Unity Catalog writes the metadata.json and swaps the pointer.*
+
+## Build the batch on the table's own Arrow schema
+
+Before a byte goes anywhere, lesson 03 builds its rows as an Apache Arrow `RecordBatch`, and the schema it builds them on matters more than it looks. From [`rust/examples/03_append.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/03_append.rs#L64-L108):
+
+```rust
+    // ---- Build a RecordBatch in the table's Arrow schema --------------------
+    let arrow_schema = Arc::new(schema_to_arrow_schema(table.metadata().current_schema())?);
+    // ...
+    // Building the batch on the table's own Arrow schema matters: the writer
+    // matches columns by *position* and does not check `required` fields, but
+    // `RecordBatch::try_new` rejects nulls in non-nullable fields and wrong
+    // types. (`iceberg_playground::conform_batch` does this for any batch.)
+    let batch = RecordBatch::try_new(arrow_schema, columns)?;
+```
+
+`schema_to_arrow_schema` converts the table's current Iceberg schema to Arrow, and it [stamps every field](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/arrow/schema.rs#L614-L632) with `PARQUET:field_id`, the field ID from [part 2](/blog/iceberg/iceberg-rust-2-create-table#a-columns-identity-is-its-field-id), plus `doc` when the field has one. That's the metadata lesson 03 printed. It also makes a field nullable only when the Iceberg field is optional, so `ride_id`, `rider`, and `pickup_at` come out non-nullable.
+
+Now the comment. Why would a writer match columns by position? Because the Parquet file's schema doesn't come from our batch at all. iceberg-rust's `ParquetWriter` [builds its file schema from the table's](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/writer/file_writer/parquet_writer.rs#L636-L652), and arrow-rs then [zips that schema with the batch's columns](https://github.com/apache/arrow-rs/blob/58.4.1/parquet/src/arrow/arrow_writer/mod.rs#L1027-L1035), in order. The batch's column names are never consulted. Two same-typed columns in the wrong order swap values without an error, and the playground's [`conform_batch`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/src/lib.rs#L318-L347) documents the other surprise: a null in a `required` `long` reads back as `0`.
+
+So the guard is to build the batch on the table's own schema: `RecordBatch::try_new` then rejects nulls in non-nullable fields, and mismatched types, before anything is written. For batches built elsewhere, `conform_batch` runs the same check and also insists on the table's column order.
+
+*New to Rust?* `Arc` is a reference-counted pointer that lets several owners share one value, here the schema. The `?` passes any error up to `main`.
+
+## In phase one, a stack of writers puts Parquet in storage
+
+With a valid batch in hand, lesson 03 builds its writers, each one adding a single concern and wrapping the next. From [`03_append.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/03_append.rs#L110-L135):
+
+```rust
+    // ---- Phase 1: write Parquet data files ----------------------------------
+    // The table's FileIO already holds the S3 credentials UC vended in
+    // `loadTable`; the writers never see a key. Writer settings come from table
+    // properties (`write.parquet.compression-codec`, `write.target-file-size-bytes`).
+    let props = table.metadata().table_properties();
+    let parquet = ParquetWriterBuilder::from_table_properties(
+        &props,
+        table.metadata().current_schema().clone(),
+    )?;
+    let rolling = RollingFileWriterBuilder::new(
+        parquet,
+        props.write_target_file_size_bytes()?,
+        table.file_io().clone(),
+        // `<table location>/data/` unless `write.data.path` overrides it.
+        DefaultLocationGenerator::new(table.metadata())?,
+        // `<prefix>-<n>.parquet`; a unique prefix keeps concurrent writers apart.
+        DefaultFileNameGenerator::new(
+            format!("lesson03-{}", uuid::Uuid::now_v7()),
+            None,
+            DataFileFormat::Parquet,
+        ),
+    );
+    // `build(None)`: no partition key, as the table is unpartitioned.
+    let mut writer = DataFileWriterBuilder::new(rolling).build(None).await?;
+    writer.write(batch).await?;
+    let data_files = writer.close().await?;
+```
+
+Reading from the inside out, [`from_table_properties`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/writer/file_writer/parquet_writer.rs#L87-L113) turns the table's `write.parquet.*` properties into Parquet settings. The codec is the `zstd` UC set when it created the table, which is also [iceberg-rust's own default](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/spec/table_properties.rs#L505-L507), so the property agrees with the client here. `RollingFileWriter` starts a new file once the current one passes `write.target-file-size-bytes`, 512 MB by default, so five rows make one file. The two generators put it under `<table location>/data/` with a fresh UUID in its name. And `DataFileWriter` hands back a `DataFile` entry for each finished file: its path, row count, size, and the per-column statistics [`ParquetWriter` read back from the file it just wrote](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/writer/file_writer/parquet_writer.rs#L325-L407), such as lower and upper bounds and null counts, which [part 4](/blog/iceberg/iceberg-rust-4-scan#manifests-carry-each-files-stats-by-field-id) uses to skip files.
+
+Notice what isn't there: a key. The writers get the table's `FileIO`, which already holds the credential UC vended when lesson 03 loaded the table. That's the table layer of configuration from part 1, and we'll open that credential at the end.
+
+Here are run 1's `[s3]` lines, the client's own S3 traffic (`…` is the table's location):
+
+```text
+[s3]   PUT    200 …/data/lesson03-01a2679f-0e6b-7720-b5ea-3331dff0f34d-00000.parquet  2,756 B up
+[s3]   PUT    200 …/metadata/01a2679f-0ed5-71c8-8731-af86347dbc12-m0.avro  3,982 B up
+[s3]   PUT    200 …/metadata/snap-7431236314247553165-0-01a2679f-0ed5-71c8-8731-af86347dbc12.avro  1,728 B up
+```
+
+The first line is phase one: 2,756 bytes of Parquet, straight from our process to RustFS. The other two belong to phase two, and they're the more interesting story.
+
+## In phase two, the commit asks Unity Catalog to swap one pointer
+
+Phase two starts with a transaction. From [`03_append.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/03_append.rs#L147-L163):
+
+```rust
+    // ---- Phase 2: commit a snapshot -----------------------------------------
+    // Snapshot properties are free-form strings stored in the snapshot summary
+    // next to Iceberg's own counters: handy for job IDs, watermarks, batch IDs.
+    let tx = Transaction::new(&table);
+    let action = tx
+        .fast_append()
+        .add_data_files(data_files)
+        .set_snapshot_properties([(BATCH_PROPERTY.to_string(), batch_no.to_string())].into());
+    let tx = action.apply(tx)?;
+    // Two iceberg-rust gotchas around `commit`, both handled by
+    // `iceberg_playground::commit`:
+    // * the table it returns has no vended S3 credentials. Reading its metadata
+    //   is fine; reload it before writing more data files.
+    // * it re-resolves the table by *name*, so a handle loaded before someone
+    //   dropped and recreated the table commits into the new table. This lesson
+    //   loads a fresh handle every run, so it is not exposed.
+    let table = tx.commit(&catalog).await?;
+```
+
+`fast_append` is the simplest snapshot producer: it adds data files and touches nothing else. `set_snapshot_properties` stamps our own key, `playground.batch`, into the snapshot's summary next to Iceberg's counters, which is how lesson 03 knows which block of ride IDs to write next. Then `apply` [records the action](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/transaction/action.rs#L69-L74), and that's all it does. The work waits for `tx.commit`, which in iceberg-rust 0.11 runs [`do_commit`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/transaction/mod.rs#L210-L242):
+
+```rust
+    async fn do_commit(&mut self, catalog: &dyn Catalog) -> Result<Table> {
+        let refreshed = catalog.load_table(self.table.identifier()).await?;
+
+        if self.table.metadata() != refreshed.metadata()
+            || self.table.metadata_location() != refreshed.metadata_location()
+        {
+            // current base is stale, use refreshed as base and re-apply transaction actions
+            self.table = refreshed.clone();
+        }
+        // ...
+        catalog.update_table(table_commit).await
+    }
+```
+
+The first thing a commit does is load the table again, by name, and rebase on it if anything changed. Each action then runs against that fresh table, and only now does `fast_append` write its manifest and manifest list. Here are run 1's `[rest]` lines:
+
+```text
+[rest] GET    200 /v1/config?warehouse=unity
+[rest] GET    200 /v1/catalogs/unity/namespaces/iceberg_rust/tables/rides  vended credentials, expire 01:20:06
+[rest] GET    200 /v1/catalogs/unity/namespaces/iceberg_rust/tables/rides  vended credentials, expire 01:20:06
+[rest] POST   200 /v1/catalogs/unity/namespaces/iceberg_rust/tables/rides  requires assert-table-uuid, assert-ref-snapshot-id; updates add-snapshot, set-snapshot-ref; vended credentials, expire 01:20:07
+```
+
+The first `GET` of the table is lesson 03's own load, and the second is that reload. In `just wire-log`'s full output for run 1, the Parquet `PUT` falls between those two `GET`s, and the manifest and manifest list come after the reload, just before the `POST`. The manifest list's name even carries the new snapshot's ID, `snap-7431236314247553165-0-…`.
+
+The `POST` is the commit, and its body has two halves. The requirements come from [`SnapshotProducer::commit`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/transaction/snapshot.rs#L555-L563), built from the table the commit just reloaded:
+
+```rust
+        let requirements = vec![
+            TableRequirement::UuidMatch {
+                uuid: self.table.metadata().uuid(),
+            },
+            TableRequirement::RefSnapshotIdMatch {
+                r#ref: MAIN_BRANCH.to_string(),
+                snapshot_id: self.table.metadata().current_snapshot_id(),
+            },
+        ];
+```
+
+Run 1 sent them as:
+
+```json
+  "requirements": [
+    {
+      "type": "assert-table-uuid",
+      "uuid": "e127d552-65da-4138-a8aa-ef983f11233f"
+    },
+    {
+      "type": "assert-ref-snapshot-id",
+      "ref": "main",
+      "snapshot-id": null
+    }
+  ],
+```
+
+That `null` is deliberate. The table had no snapshot yet, and the IRC spec's [`AssertRefSnapshotId`](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/open-api/rest-catalog-open-api.yaml#L3356-L3375) says that "in the case of a `null` the ref must not already exist." The updates half adds the snapshot (`add-snapshot`, with its manifest list and its summary, `playground.batch` included) and points `main` at it (`set-snapshot-ref`).
+
+Then it's UC's turn. Its [commit handler](https://github.com/unitycatalog/unitycatalog/blob/9b024ca1ec65aaedbc49d3d6df4db7e57d1c00d7/server/src/main/java/io/unitycatalog/server/service/IcebergRestCatalogService.java#L661-L758) reads the table's current `metadata.json`, validates each requirement against it, applies the updates, writes the next `metadata.json` itself, and records the swap in Postgres. Here's the bucket afterward:
+
+```text
+2026-12-12 00:20:06        798 __unitystorage/tables/1af53021-9cef-4363-a182-eb8a7b540651/metadata/00000-0ab591d5-d379-4574-8e68-a062397eb19e.metadata.json
+2026-12-12 00:20:06       2756 __unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/data/lesson03-01a2679f-0e6b-7720-b5ea-3331dff0f34d-00000.parquet
+2026-12-12 00:20:07       2756 __unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/data/lesson03-01a2679f-110e-77a5-b8a4-d53df9733a52-00000.parquet
+2026-12-12 00:20:03       1086 __unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/metadata/00000-07becec3-2d43-4ad8-93da-c731cf5c6bf2.metadata.json
+2026-12-12 00:20:07       1994 __unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/metadata/00001-266520c1-7884-4a13-8fa8-f6814ac6c69c.metadata.json
+2026-12-12 00:20:07       2870 __unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/metadata/00002-e27886c1-b232-45f6-9c8f-14b30a4a4cd0.metadata.json
+2026-12-12 00:20:07       3982 __unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/metadata/01a2679f-0ed5-71c8-8731-af86347dbc12-m0.avro
+2026-12-12 00:20:07       3981 __unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/metadata/01a2679f-1179-751b-aa6b-1bcbfc784660-m0.avro
+2026-12-12 00:20:07       1728 __unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/metadata/snap-7431236314247553165-0-01a2679f-0ed5-71c8-8731-af86347dbc12.avro
+2026-12-12 00:20:07       1900 __unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/metadata/snap-905325026931772312-0-01a2679f-1179-751b-aa6b-1bcbfc784660.avro
+```
+
+The first line is [part 2](/blog/iceberg/iceberg-rust-2-create-table)'s `field_ids_demo`, dropped with `purgeRequested=true`. UC [deletes a purged table's files in the background](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/README.md#unity-catalog-server-behaviour) and hadn't gotten to it yet. Every other file is one of two kinds. The data files, manifests (`…-m0.avro`), and manifest lists (`snap-…`) came from our process, and `just wire-log` printed a `PUT` for each. Every `metadata.json` came from UC, and our process never sent one. That's the tower keeping the log.
+
+Run 2 asserted `main` at snapshot 1, `7431236314247553165`. Before writing, it also read snapshot 1's manifest list and manifest, because `fast_append` [checks that no new file is already in the table](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/transaction/append.rs#L88-L151) and then carries the existing manifests forward. Snapshot 2's manifest list names both manifests, and the first is the very file snapshot 1 wrote, untouched. Nothing about snapshot 1 changed, which is exactly what [part 5](/blog/iceberg/iceberg-rust-5-time-travel#reading-an-old-snapshot-reads-only-its-files) reads back.
+
+## With row lineage, each commit claims a block of row IDs
+
+Run 1's `add-snapshot` carries one more thing, thanks to the format version part 2 chose. Here's the end of the snapshot:
+
+```json
+        "schema-id": 0,
+        "first-row-id": 0,
+        "added-rows": 5
+```
+
+That's row lineage, new in format v3: every row gets a stable ID when it's first committed, and each snapshot claims the next block of them. iceberg-rust 0.11 [starts the block at the table's `next-row-id`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/transaction/snapshot.rs#L447), read from the table the commit just reloaded. Run 1 claimed IDs 0 through 4, and UC's response put `next-row-id` at 5. Run 2 sent `first-row-id` 5, and the table ended at 10. That's lesson 03's `row ids 0..5 (next-row-id is now 5)`, in Rust's half-open range notation.
+
+What didn't change is the Parquet file. In its manifest, a new data file's `first_row_id` stays `null`, [because it isn't assigned until the snapshot is committed](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md#L728-L730). A reader takes it from the manifest's `first_row_id` in the manifest list (0, then 5), and a row's ID is that plus the row's position in the file. Nothing extra is written per row. Even a row's identity waits for the swap.
+
+## One plane per runway, so a stale commit gets a 409
+
+So what happens when two commits are built on the same snapshot? We can find out without staging a race: replay a commit that asserts `main` is still at snapshot 1, after snapshot 2 has landed. Its update is a harmless table property:
+
+```sh
+curl -sS -w '\nHTTP %{http_code}\n' -X POST -H 'Content-Type: application/json' \
+  -d '{"identifier": {"namespace": ["iceberg_rust"], "name": "rides"},
+       "requirements": [{"type": "assert-ref-snapshot-id", "ref": "main", "snapshot-id": 7431236314247553165}],
+       "updates": [{"action": "set-properties", "updates": {"playground.demo": "stale-commit"}}]}' \
+  "$UC/v1/catalogs/unity/namespaces/iceberg_rust/tables/rides"
+```
+
+```text
+{"error":{"message":"Requirement failed: branch main has changed: expected id 7431236314247553165 != 905325026931772312","type":"CommitFailedException","code":409}}
+HTTP 409
+```
+
+Loading the table again shows that nothing moved: it still points at `00002-…`, still at snapshot 2, with no `playground.demo` property.
+
+```text
+{
+  "metadata-location": "s3://uc-warehouse/__unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/metadata/00002-e27886c1-b232-45f6-9c8f-14b30a4a4cd0.metadata.json",
+  "current-snapshot-id": 905325026931772312,
+  "properties": {
+    "write.parquet.compression-codec": "zstd"
+  }
+}
+```
+
+The requirement check caught us before UC wrote a thing. For two commits that validate against the same base at the same instant, UC has a second check at the swap itself, in [`TableRepository.commitIcebergTable`](https://github.com/unitycatalog/unitycatalog/blob/9b024ca1ec65aaedbc49d3d6df4db7e57d1c00d7/server/src/main/java/io/unitycatalog/server/persist/TableRepository.java#L728-L737), which its own doc calls "the linearization point of an Iceberg REST commit":
+
+```java
+          if (!Objects.equals(dao.getIcebergMetadataLocation(), expectedMetadataLocation)) {
+            throw new BaseException(
+                ErrorCode.UPDATE_REQUIREMENT_CONFLICT,
+                "Metadata location for "
+                    + fullName
+                    + " changed concurrently: expected "
+                    + expectedMetadataLocation
+                    + " but found "
+                    + dao.getIcebergMetadataLocation());
+          }
+```
+
+Inside a locked transaction, the pointer moves only if it still points where this commit started. That's optimistic concurrency as the [Iceberg spec](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md#L82-L88) describes it: writers work "assuming that the current version will not be changed before the writer's commit," and "if the snapshot on which an update is based is no longer current, the writer must retry the update based on the new current version."
+
+<Figure src={fig02OptimisticCommit} alt={"An animation of two commits built on snapshot 7431236314247553165. The first asserts that main still points there, passes, and moves main to 905325026931772312. The second makes the same assertion afterward, gets a 409, and changes nothing, and iceberg-rust would reload and retry it."} />
+
+*Both commits assert the same thing about one pointer, and only the first can be right.*
+
+iceberg-rust holds up its end of that bargain. It [maps a 409 to a retryable error](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/catalog/rest/src/catalog.rs#L1439-L1445), and `Transaction::commit` [retries with exponential backoff](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/transaction/mod.rs#L175-L208), up to `commit.retry.num-retries` times (4 by default). Each attempt is a whole `do_commit`: reload, rebase, write a fresh manifest list, commit again. The playground's conformance suite races four appends against one table, and on UC 0.8.0 every one of them lands (`concurrent_appends_all_succeed` passes) with its own block of row IDs, since each attempt claims from the `next-row-id` it reloaded (`concurrent_appends_get_distinct_row_ids`). A lost round still leaves files behind: the losing attempt's manifest and manifest list stay in storage, and if every attempt fails, so do the data files. iceberg-rust 0.11 has no orphan-file cleanup, so in the real world that's a job to schedule.
+
+## Two things `Transaction::commit` does that we have to guard against
+
+Lesson 03's comment warned about two gotchas around `commit`, and now we can see where both come from.
+
+First, the table `commit` returns has no vended credential. The IRC spec's [commit response](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/open-api/rest-catalog-open-api.yaml#L4259-L4268) carries only `metadata-location` and `metadata`. UC [sends a `config` map anyway](https://github.com/unitycatalog/unitycatalog/blob/9b024ca1ec65aaedbc49d3d6df4db7e57d1c00d7/server/src/main/java/io/unitycatalog/server/service/IcebergRestCatalogService.java#L752-L757), a fresh read-write credential (the `vended credentials` on run 1's `[rest] POST` line), but iceberg-rust's response type follows the spec and drops it, then [builds the new table's `FileIO` from the catalog properties alone](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/catalog/rest/src/catalog.rs#L1472-L1474). Reading that table's metadata is fine. Writing another data file with it fails with "failed to load signing credential," the gap the conformance case `committed_table_can_keep_writing` reproduces against UC.
+
+Second, `do_commit`'s reload is by name, and the requirements come from whatever it loads. If someone drops and recreates `rides` after we load it, `assert-table-uuid` asserts the new table's UUID, the requirement passes, and our commit lands in the new table, pointing at data files under the old table's location. The conformance case `transaction_commit_rejects_a_stale_handle` reproduces that on both backends, iceberg-rust's in-memory catalog and UC.
+
+The playground's own [`commit`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/src/lib.rs#L398-L443) wraps `Transaction::commit` to close both gaps:
+
+```rust
+pub async fn commit(tx: Transaction, base: &Table, catalog: &dyn Catalog) -> anyhow::Result<Table> {
+    let ident = base.identifier();
+    let expected = base.metadata().uuid();
+    let current = catalog.load_table(ident).await?.metadata().uuid();
+    ensure!(
+        current == expected,
+        "{ident} was dropped and recreated since this handle was loaded \
+         (table uuid {expected} is now {current}); reload it and rewrite the data"
+    );
+    let committed = tx.commit(catalog).await?;
+    // ...
+    let reloaded = catalog.load_table(ident).await?;
+    // ...
+    Ok(reloaded)
+}
+```
+
+It checks the UUID before the commit, on the commit's result, and on a final reload, and it returns the reloaded table, fresh credential included. Each check is a separate request, so none of it is atomic, but we get back the table we started from, or an error. Lesson 03 loads a fresh handle every run and doesn't need it. The playground's reusable write, `append_batches`, goes through it.
+
+## The credentials every byte was written with
+
+Every request in this post was made without a long-lived storage key. So what did our process hold instead? Before lesson 03 ran, we loaded `rides` with `curl` and kept the response's headers:
+
+```sh
+curl -sS -D - -o /tmp/loadtable.json "$UC/v1/catalogs/unity/namespaces/iceberg_rust/tables/rides"
+jq '.config | with_entries(if (.key == "s3.access-key-id" or .key == "s3.secret-access-key" or .key == "s3.session-token") then .value = "<redacted>" else . end)' /tmp/loadtable.json
+```
+
+```text
+Date: Sat, 12 Dec 2026 00:20:06 GMT
+```
+
+```json
+{
+  "s3.path-style-access": "true",
+  "s3.access-key-id": "<redacted>",
+  "s3.secret-access-key": "<redacted>",
+  "s3.session-token": "<redacted>",
+  "client.refresh-credentials-endpoint": "v1/catalogs/unity/namespaces/iceberg_rust/tables/rides/credentials",
+  "s3.endpoint": "http://rustfs:9000",
+  "s3.session-token-expires-at-ms": "1797038406000",
+  "client.region": "us-east-1"
+}
+```
+
+Three keys are the session itself: an access key, a secret, and a session token, from an STS `AssumeRole` call UC makes for this vend. `client.region`, `s3.endpoint`, and `s3.path-style-access` describe the storage, because RustFS is S3-compatible rather than AWS. The last two are about time. `s3.session-token-expires-at-ms` is `1797038406000`, 01:20:06 UTC, exactly one hour after the `Date` header, because UC 0.8 [asks for every session to last one hour](https://github.com/unitycatalog/unitycatalog/blob/9b024ca1ec65aaedbc49d3d6df4db7e57d1c00d7/server/src/main/java/io/unitycatalog/server/service/credential/aws/AwsCredentialGenerator.java#L43). And `client.refresh-credentials-endpoint` names [a route](https://github.com/unitycatalog/unitycatalog/blob/9b024ca1ec65aaedbc49d3d6df4db7e57d1c00d7/server/src/main/java/io/unitycatalog/server/service/IcebergRestCatalogService.java#L420-L463) where a client can swap a session for a fresh one before it dies. Asked directly, it answers with the same keys under a `prefix` that is the table's location.
+
+How far does one session reach? UC builds a session policy for each vend, and the heart of [`AwsPolicyGenerator`](https://github.com/unitycatalog/unitycatalog/blob/9b024ca1ec65aaedbc49d3d6df4db7e57d1c00d7/server/src/main/java/io/unitycatalog/server/service/credential/aws/AwsPolicyGenerator.java#L187-L193) is this branch:
+
+```java
+                      conditionalPrefixes.add(sanitizedPath);
+                      conditionalPrefixes.add(sanitizedPath + "/");
+                      conditionalPrefixes.add(sanitizedPath + "/*");
+
+                      operationsResource.add(
+                          s3Arn(partition, bucketName + "/" + sanitizedPath + "/*"));
+                      operationsResource.add(s3Arn(partition, bucketName + "/" + sanitizedPath));
+```
+
+Listing is allowed only with an `s3:prefix` inside the table's path, and reads and writes only on objects under it. To test that, we created a second table, `neighbor`, loaded `rides` again, exported the three session keys from its config, and listed with them from the stack's `aws` container. `rides`' own `data/` listed both Parquet files. The neighbor's location did not:
+
+```sh
+docker compose run --rm --no-deps -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN -e AWS_DEFAULT_REGION=us-east-1 --entrypoint aws rustfs-init --endpoint-url http://rustfs:9000 s3 ls --recursive s3://uc-warehouse/__unitystorage/tables/d9ed49a6-d343-4620-af55-d36df8e36e02/
+```
+
+```text
+aws: [ERROR]: An error occurred (AccessDenied) when calling the ListObjectsV2 operation: Access Denied
+```
+
+The bucket root, `s3://uc-warehouse/`, gave the same answer.
+
+<Figure src={fig03CredentialScope} alt={"The credential Unity Catalog vended for rides, an STS session that expires one hour after the load, can list and write only under rides' own prefix in the uc-warehouse bucket. Listing another table's prefix or the bucket root with it returns AccessDenied."} />
+
+*One session, one table's path, one hour.*
+
+How much of that path we get depends on our grants. With authorization on, UC [checks them on every load](https://github.com/unitycatalog/unitycatalog/blob/9b024ca1ec65aaedbc49d3d6df4db7e57d1c00d7/server/src/main/java/io/unitycatalog/server/service/IcebergRestCatalogService.java#L465-L529). `SELECT`, along with `USE CATALOG` and `USE SCHEMA`, gets a read-only session (`s3:GetObject` and nothing else). The table's `OWNER`, or `SELECT` plus `MODIFY`, gets read-write. A caller without read access gets the table's metadata with an empty `config`. Our local stack runs with auth off, so every caller gets read-write, but even then the session is scoped to one table.
+
+That leaves the two time keys, and here's the catch: iceberg-rust 0.11 reads neither. No code in its crates mentions the expiry or the refresh endpoint, and it never sends the spec's `X-Iceberg-Access-Delegation` header either. UC vends regardless, as part 1 found. So a `Table` held for more than an hour loses storage access on its next read or write, and the fix is the one the playground's `commit` uses: load the table again. The server sends everything a client needs to renew, but iceberg-rust 0.11 doesn't use it yet.
+
+## What we covered, and where part 4 goes
+
+During our time together in this post, we wrote two snapshots into `rides` and followed every byte. An append is two phases, and nothing is in the table until the swap. We built the batch on the table's own Arrow schema, because the writer fills columns by position. We watched the writer stack put Parquet in storage under a credential the client never configured, then watched `Transaction::commit` reload the table, write the manifests, claim a block of row IDs, and send requirements and updates that UC checks before it swaps one pointer. A stale commit got a 409 and changed nothing, where an iceberg-rust commit would have retried. We found the two gotchas around `commit` and the helper that guards against them. And we read the credential itself: one session, one table's path, one hour.
+
+Back on the runway, two flights have taken off, and their manifests will never change. In [part 4](/blog/iceberg/iceberg-rust-4-scan), we read them back with filters, and the per-file statistics our writers recorded let the scan skip a file without opening it. To get a head start, run `just rust::lesson 04` in the [playground](https://github.com/open-lakehouse/iceberg-playground/tree/fe5707488337c1ec682e2fdb2ebd1151c742eb90).

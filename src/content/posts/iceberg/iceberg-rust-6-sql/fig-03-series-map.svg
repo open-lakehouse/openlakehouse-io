@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1060" viewBox="0 0 2000 1060" role="img" aria-labelledby="fig03-title fig03-desc">
+  <title id="fig03-title">Getting Started with Iceberg Rust, on one map</title>
+  <desc id="fig03-desc">The series on one map, the same stack part 1 drew: iceberg-rust on the host talks to Unity Catalog over Iceberg REST, Unity Catalog keeps its records in Postgres and writes every metadata.json to object storage, and iceberg-rust reads and writes the table's files in object storage directly with vended credentials. A numbered badge marks the piece each part covered: 1, the config handshake, GET /v1/config?warehouse=unity; 2, creating the table, when Unity Catalog writes the first metadata.json; 3, writing data files and committing them; 4, scanning with pruning, using the manifests; 5, reading old snapshots through their manifest lists; and 6, SQL through DataFusion, running inside the client.</desc>
+  <defs>
+    <radialGradient id="p6f3-glow-tl" cx="0" cy="0" r="1000" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#20344b"/>
+      <stop offset="1" stop-color="#0a0f16" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="p6f3-glow-tr" cx="2000" cy="0" r="820" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#211a1c"/>
+      <stop offset="1" stop-color="#0a0f16" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="p6f3-glow-br" cx="2000" cy="1060" r="700" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#121720"/>
+      <stop offset="1" stop-color="#0a0f16" stop-opacity="0"/>
+    </radialGradient>
+    <style>
+      .title { font: 700 34px Inter, "Helvetica Neue", Arial, sans-serif; fill: #ffffff; }
+      .sub { font: 400 22px Inter, "Helvetica Neue", Arial, sans-serif; fill: #a7afbc; }
+      .note { font: 400 21px Inter, "Helvetica Neue", Arial, sans-serif; fill: #a7afbc; }
+      .mono { font: 400 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #e0e5f3; }
+      .label { font: 400 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #a7abbe; }
+      .pill-text { font: 700 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #b9dfff; }
+      .badge-text { font: 700 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #b9dfff; text-anchor: middle; }
+      .card { fill: #0b101c; stroke: #333744; stroke-width: 2; }
+      .card-hl { fill: #0b101c; stroke: #527496; stroke-width: 2; }
+      .chip { fill: #020614; stroke: #1c212e; stroke-width: 1.5; }
+      .ring { fill: none; stroke: #527496; stroke-width: 2; }
+      .pill { fill: #040910; stroke: #6d7e91; stroke-width: 1.5; }
+      .wire { fill: none; stroke: #595a62; stroke-width: 2; }
+    </style>
+  </defs>
+
+  <g id="background">
+    <rect width="2000" height="1060" fill="#0a0f16"/>
+    <rect width="2000" height="1060" fill="url(#p6f3-glow-tl)"/>
+    <rect width="2000" height="1060" fill="url(#p6f3-glow-tr)"/>
+    <rect width="2000" height="1060" fill="url(#p6f3-glow-br)"/>
+  </g>
+
+  <!-- Part 1's stack (fig-01-stack.svg), unchanged in layout. Badges sit on top. -->
+  <g id="wire-iceberg-rest">
+    <path class="wire" d="M 600 420 L 640 420 C 730 420 720 245 820 245"/>
+    <text class="label" x="572" y="214">Iceberg REST · HTTP</text>
+  </g>
+  <g id="wire-jdbc">
+    <path class="wire" d="M 1460 236 L 1600 236"/>
+    <text class="label" x="1506" y="218">JDBC</text>
+  </g>
+  <g id="wire-metadata">
+    <path class="wire" d="M 1140 362 L 1140 646"/>
+    <text class="label" x="1162" y="512">writes every metadata.json</text>
+  </g>
+  <g id="wire-s3">
+    <path class="wire" d="M 328 692 C 328 780 380 821 480 821 L 820 821"/>
+    <text class="label" x="512" y="803">S3 · vended credentials</text>
+  </g>
+
+  <g id="client">
+    <rect class="card-hl" x="56" y="340" width="544" height="352" rx="24"/>
+    <text class="title" x="93" y="404">iceberg-rust</text>
+    <text class="sub" x="93" y="446">your program, on the host</text>
+    <rect class="chip" x="93" y="476" width="470" height="42" rx="8"/>
+    <text class="mono" x="111" y="504">RestCatalog</text>
+    <rect class="chip" x="93" y="528" width="470" height="42" rx="8"/>
+    <text class="mono" x="111" y="556">FileIO · OpenDAL S3</text>
+    <rect class="chip" x="93" y="580" width="470" height="42" rx="8"/>
+    <text class="mono" x="111" y="608">Arrow ⇄ Parquet writers · scans</text>
+    <rect class="chip" x="93" y="632" width="470" height="42" rx="8"/>
+    <text class="mono" x="111" y="660">DataFusion (SQL)</text>
+    <rect class="ring" x="93" y="632" width="470" height="42" rx="8"/>
+  </g>
+
+  <g id="active-request">
+    <circle cx="640" cy="420" r="18" fill="#a4dffc" fill-opacity="0.2"/>
+    <circle cx="640" cy="420" r="8.5" fill="#a4dffc"/>
+    <rect class="pill" x="405" y="343" width="397" height="40" rx="8"/>
+    <text class="pill-text" x="423" y="370">GET /v1/config?warehouse=unity</text>
+  </g>
+
+  <g id="unity-catalog">
+    <rect class="card" x="820" y="92" width="640" height="270" rx="24"/>
+    <text class="title" x="857" y="158">Unity Catalog</text>
+    <text class="sub" x="857" y="198">the Iceberg REST catalog · :8181</text>
+    <rect class="chip" x="857" y="230" width="566" height="42" rx="8"/>
+    <text class="mono" x="875" y="258">/api/2.1/unity-catalog/iceberg</text>
+    <text class="mono" x="857" y="320">knows: which tables · current metadata</text>
+  </g>
+
+  <g id="postgres">
+    <rect class="card" x="1600" y="92" width="344" height="270" rx="24"/>
+    <text class="title" x="1637" y="158">Postgres</text>
+    <text class="sub" x="1637" y="198">UC's bookkeeping</text>
+    <text class="mono" x="1637" y="252">catalogs · schemas</text>
+    <text class="mono" x="1637" y="288">tables · grants</text>
+  </g>
+
+  <g id="object-storage">
+    <rect class="card" x="820" y="646" width="1124" height="350" rx="24"/>
+    <text class="title" x="857" y="712">Object storage</text>
+    <text class="sub" x="857" y="752">RustFS locally (S3 API :9100) · Amazon S3 in the cloud</text>
+    <rect class="chip" x="857" y="786" width="517" height="42" rx="8"/>
+    <text class="mono" x="875" y="814">metadata/00004-….metadata.json</text>
+    <rect class="chip" x="1390" y="786" width="517" height="42" rx="8"/>
+    <text class="mono" x="1408" y="814">metadata/snap-….avro manifest lists</text>
+    <rect class="chip" x="857" y="840" width="517" height="42" rx="8"/>
+    <text class="mono" x="875" y="868">metadata/…-m0.avro manifests</text>
+    <rect class="chip" x="1390" y="840" width="517" height="42" rx="8"/>
+    <text class="mono" x="1408" y="868">data/….parquet your rows</text>
+    <text class="mono" x="857" y="946">every byte of the table lives here</text>
+  </g>
+
+  <!-- One badge per part, on the piece that part covered. -->
+  <g id="badges">
+    <rect class="pill" x="359" y="347" width="36" height="32" rx="8"/>
+    <text class="badge-text" x="377" y="370">1</text>
+    <rect class="pill" x="1122" y="414" width="36" height="32" rx="8"/>
+    <text class="badge-text" x="1140" y="437">2</text>
+    <rect class="pill" x="1861" y="845" width="36" height="32" rx="8"/>
+    <text class="badge-text" x="1879" y="868">3</text>
+    <rect class="pill" x="1328" y="845" width="36" height="32" rx="8"/>
+    <text class="badge-text" x="1346" y="868">4</text>
+    <rect class="pill" x="1861" y="791" width="36" height="32" rx="8"/>
+    <text class="badge-text" x="1879" y="814">5</text>
+    <rect class="pill" x="517" y="637" width="36" height="32" rx="8"/>
+    <text class="badge-text" x="535" y="660">6</text>
+  </g>
+
+  <g id="legend">
+    <rect class="pill" x="56" y="872" width="36" height="32" rx="8"/>
+    <text class="badge-text" x="74" y="895">1</text>
+    <text class="note" x="106" y="895">the config handshake</text>
+    <rect class="pill" x="56" y="912" width="36" height="32" rx="8"/>
+    <text class="badge-text" x="74" y="935">2</text>
+    <text class="note" x="106" y="935">creating the table</text>
+    <rect class="pill" x="56" y="952" width="36" height="32" rx="8"/>
+    <text class="badge-text" x="74" y="975">3</text>
+    <text class="note" x="106" y="975">writing and committing</text>
+    <rect class="pill" x="430" y="872" width="36" height="32" rx="8"/>
+    <text class="badge-text" x="448" y="895">4</text>
+    <text class="note" x="480" y="895">scanning with pruning</text>
+    <rect class="pill" x="430" y="912" width="36" height="32" rx="8"/>
+    <text class="badge-text" x="448" y="935">5</text>
+    <text class="note" x="480" y="935">reading old snapshots</text>
+    <rect class="pill" x="430" y="952" width="36" height="32" rx="8"/>
+    <text class="badge-text" x="448" y="975">6</text>
+    <text class="note" x="480" y="975">SQL through DataFusion</text>
+  </g>
+</svg>
