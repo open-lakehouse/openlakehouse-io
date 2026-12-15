@@ -64,6 +64,15 @@ describe("blog index", () => {
       postsByCategory(category).map(hrefOf).sort(),
     );
   });
+
+  it("a category also lists posts from other folders tagged with its slug", () => {
+    const tagged = posts.find((p) => p.category !== "unity-catalog" && p.tags.includes("unity-catalog"))!;
+    expect(tagged).toBeDefined();
+    expect(postsByCategory("unity-catalog")).toContain(tagged);
+    // The post keeps its own folder, so it still lists there and keeps its URL.
+    expect(postsByCategory(tagged.category)).toContain(tagged);
+    expect(postsByCategory("unity-catalog").filter((p) => p.category === "unity-catalog").length).toBeGreaterThan(0);
+  });
 });
 
 describe("post layout", () => {
