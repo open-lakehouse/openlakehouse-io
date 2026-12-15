@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import { talkTags } from "./talk-tags";
 
 type MdxModule = {
   default: ComponentType<unknown>;
@@ -15,6 +16,8 @@ export type Video = {
   videoId?: string;
   playlist?: string;
   publishedAt?: string;
+  /** Topic tags: the channel's topic plus any `tags` in frontmatter. */
+  tags: string[];
   /** MDX body — render in a blog post / dedicated page if you want long-form notes. */
   Component: ComponentType<unknown>;
 };
@@ -25,6 +28,8 @@ function parse(): Video[] {
     const fm = (mods[path].frontmatter ?? {}) as Record<string, unknown>;
     if (!fm.title || !fm.channel) continue;
     if (fm.visible === false || fm.visible === "false") continue;
+    const channel = String(fm.channel);
+    const fmTags = Array.isArray(fm.tags) ? fm.tags.map(String) : [];
     out.push({
       channel: String(fm.channel),
       title: String(fm.title),
@@ -33,6 +38,7 @@ function parse(): Video[] {
       videoId: fm.videoId ? String(fm.videoId) : undefined,
       playlist: fm.playlist ? String(fm.playlist) : undefined,
       publishedAt: fm.publishedAt ? String(fm.publishedAt) : undefined,
+      tags: talkTags(channel, fmTags),
       Component: mods[path].default,
     });
   }

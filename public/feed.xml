@@ -1,0 +1,388 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Open Lakehouse Blog</title>
+    <link>https://openlakehouse.io/blog</link>
+    <description>Release notes, tutorials, and deep dives on Delta Lake, Apache Iceberg, Unity Catalog, MLflow, and Apache Spark.</description>
+    <language>en</language>
+    <atom:link href="https://openlakehouse.io/feed.xml" rel="self" type="application/rss+xml" />
+    <lastBuildDate>Thu, 03 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <item>
+      <title>Embeddings Get a Real Vector Type in the Open Lakehouse</title>
+      <link>https://openlakehouse.io/blog/iceberg/embeddings-vector-type</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/iceberg/embeddings-vector-type</guid>
+      <pubDate>Thu, 03 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Apache Parquet now has a standard FINITE_VECTOR logical type, and Apache Iceberg, Delta Lake, and Apache Spark are each defining a vector type on top of it. Here&apos;s what the contract guarantees and where each project stands.</description>
+      <dc:creator>Daniel Tenedorio</dc:creator>
+      <category>Iceberg</category>
+      <category>parquet</category>
+      <category>iceberg</category>
+      <category>delta-lake</category>
+      <category>spark</category>
+      <category>vectors</category>
+      <category>embeddings</category>
+    </item>
+    <item>
+      <title>VARIANT: a Shape-Shifting Data Type</title>
+      <link>https://geiralstad.substack.com/p/variant-a-shape-shifting-data-type</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/variant-shape-shifting-data-type</guid>
+      <pubDate>Tue, 01 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Spark 4.3 makes VARIANT editable in place. Part 1 of a series on how VARIANT turns ragged, evolving JSON and XML documents into clean, typed tables. Originally published by Geir Alstad: https://geiralstad.substack.com/p/variant-a-shape-shifting-data-type</description>
+      <dc:creator>Geir Alstad</dc:creator>
+      <category>Apache Spark</category>
+      <category>spark</category>
+      <category>variant</category>
+      <category>semi-structured-data</category>
+      <category>delta-lake</category>
+      <category>iceberg</category>
+      <category>parquet</category>
+    </item>
+    <item>
+      <title>An Idiot&apos;s Guide to UDFs and UDTFs in Spark</title>
+      <link>https://systemsnull.net/posts/data-engineering-ai/idiots-guide-udfs-udtfs</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/idiots-guide-udfs-udtfs</guid>
+      <pubDate>Tue, 01 Dec 2026 00:00:00 GMT</pubDate>
+      <description>UDFs in Spark are extremely complicated. In this blog I break down scalar, aggregate and table functions in PySpark, SQL, Scala and Java, elucidating some of the concepts in a way that is hopefully, somewhat of a digestible entry point. Originally published by systems/null: https://systemsnull.net/posts/data-engineering-ai/idiots-guide-udfs-udtfs</description>
+      <dc:creator>Lisa N. Cao</dc:creator>
+      <category>Apache Spark</category>
+      <category>spark</category>
+      <category>pyspark</category>
+      <category>udf</category>
+      <category>udtf</category>
+    </item>
+    <item>
+      <title>Apache Spark Metric Views: One Definition for Every Dashboard, Application, and AI Agent</title>
+      <link>https://systemsnull.net/posts/data-engineering-ai/metric-views-spark-42</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/metric-views-spark-42</guid>
+      <pubDate>Mon, 23 Nov 2026 00:00:00 GMT</pubDate>
+      <description>Spark 4.2 made it a whole lot easier to define metrics once and query them consistently across an organization, including from dashboards, agents, and applications. They are already dead easy to use; in this blog I review metric views in Spark end to end for SQL lovers. Originally published by systems/null: https://systemsnull.net/posts/data-engineering-ai/metric-views-spark-42</description>
+      <dc:creator>Lisa N. Cao</dc:creator>
+      <category>Apache Spark</category>
+      <category>spark</category>
+      <category>spark-sql</category>
+      <category>metric-views</category>
+      <category>semantic-layer</category>
+    </item>
+    <item>
+      <title>The Top 10 Data Engines in 2026, and What Each One Is Actually For</title>
+      <link>https://openlakehouse.io/blog/apache-spark/top-10-data-engines-2026</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/top-10-data-engines-2026</guid>
+      <pubDate>Sun, 22 Nov 2026 00:00:00 GMT</pubDate>
+      <description>A ranked guide to the ten data engines that matter in 2026 (Apache Spark, Flink, DuckDB, Trino, DataFusion, Polars, ClickHouse, StarRocks, Ray and Velox), what each is best at, where it falls short, and how to choose.</description>
+      <dc:creator>Lisa N. Cao</dc:creator>
+      <category>Apache Spark</category>
+      <category>spark</category>
+      <category>data-engineering</category>
+      <category>duckdb</category>
+      <category>flink</category>
+      <category>trino</category>
+      <category>lakehouse</category>
+      <category>iceberg</category>
+    </item>
+    <item>
+      <title>Introducing Real-time Mode&apos;s Stateful Queries on Spark</title>
+      <link>https://systemsnull.net/posts/data-engineering-ai/real-time-mode-spark-43</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/real-time-mode-spark-43</guid>
+      <pubDate>Tue, 17 Nov 2026 00:00:00 GMT</pubDate>
+      <description>A walkthrough of Structured Streaming and the stateful queries Spark 4.3 adds to Real-time Mode, using a bookshop that re-ranks its recommendations on every click and measures latency in both micro-batch and Real-time execution. Originally published by systems/null: https://systemsnull.net/posts/data-engineering-ai/real-time-mode-spark-43</description>
+      <dc:creator>Lisa N. Cao</dc:creator>
+      <category>Apache Spark</category>
+      <category>spark</category>
+      <category>structured-streaming</category>
+      <category>real-time-mode</category>
+      <category>transformwithstate</category>
+      <category>tutorial</category>
+    </item>
+    <item>
+      <title>Unity Catalog Volumes: Unstructured Data for the Agentic Lakehouse</title>
+      <link>https://www.unitycatalog.io/blogs/uc-volumes/</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/unity-catalog/uc-volumes</guid>
+      <pubDate>Tue, 10 Nov 2026 00:00:00 GMT</pubDate>
+      <description>Volumes govern unstructured data in Unity Catalog. Open one in a marimo Originally published by Unity Catalog: https://www.unitycatalog.io/blogs/uc-volumes/</description>
+      <dc:creator>Robert Pack</dc:creator>
+      <category>Unity Catalog</category>
+      <category>unity-catalog</category>
+      <category>lakehouse</category>
+      <category>agents</category>
+    </item>
+    <item>
+      <title>The Ultimate Guide to Apache Spark 4.3</title>
+      <link>https://systemsnull.net/posts/data-engineering-ai/ultimate-guide-spark-43</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/ultimate-guide-spark-43</guid>
+      <pubDate>Thu, 05 Nov 2026 00:00:00 GMT</pubDate>
+      <description>Everything new in Apache Spark 4.3 and full feature breakdowns for stateful Real-time Mode, SCD Type 2 in Auto CDC, Project Feather, Spark Connect operation IDs and REST endpoints, DataFrame.zip and Python UDF transpilation, ASOF JOIN, JSON_TABLE, VARIANT edits, nanosecond timestamps and more. Originally published by systems/null: https://systemsnull.net/posts/data-engineering-ai/ultimate-guide-spark-43</description>
+      <dc:creator>Lisa N. Cao</dc:creator>
+      <category>Apache Spark</category>
+      <category>spark</category>
+      <category>spark-4-3</category>
+      <category>real-time-mode</category>
+      <category>declarative-pipelines</category>
+      <category>spark-connect</category>
+      <category>spark-sql</category>
+    </item>
+    <item>
+      <title>Spark Connect from Rust: Pull Spark outputs into DuckDB and Polars</title>
+      <link>https://systemsnull.net/posts/data-engineering-ai/spark-connect-rust-duckdb-polars</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/spark-connect-rust-duckdb-polars</guid>
+      <pubDate>Tue, 03 Nov 2026 00:00:00 GMT</pubDate>
+      <description>A guide to using the Apache Spark Connect client for Rust to integrate spark with DuckDB and Polars: start a Spark 4.2 server, get a result out as Arrow, hand it to DuckDB 2.0 for an ASOF join and to Polars for a rolling window, and write the answer back to Spark. Originally published by systems/null: https://systemsnull.net/posts/data-engineering-ai/spark-connect-rust-duckdb-polars</description>
+      <dc:creator>Lisa N. Cao</dc:creator>
+      <category>Apache Spark</category>
+      <category>spark</category>
+      <category>spark-connect</category>
+      <category>rust</category>
+      <category>duckdb</category>
+      <category>polars</category>
+      <category>arrow</category>
+    </item>
+    <item>
+      <title>Apache Iceberg v4 Column Updates Are About to Change Feature Engineering</title>
+      <link>https://systemsnull.net/posts/data-engineering-ai/iceberg-column-updates</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/iceberg/iceberg-column-updates</guid>
+      <pubDate>Tue, 27 Oct 2026 00:00:00 GMT</pubDate>
+      <description>Iceberg v4 is adding column files, companion files that can hold one or more whole columns for every row of a data file and be swapped in by position at read time. This post explains why that matters for feature stores and other wide tables, where the design helps, and why the v4 work is still not something you can run in production. Originally published by systems/null: https://systemsnull.net/posts/data-engineering-ai/iceberg-column-updates</description>
+      <dc:creator>Lisa N. Cao</dc:creator>
+      <category>Iceberg</category>
+      <category>apache-iceberg</category>
+      <category>parquet</category>
+      <category>lakehouse</category>
+      <category>spec</category>
+    </item>
+    <item>
+      <title>Building a Spark Connect Client in OCaml</title>
+      <link>https://systemsnull.net/posts/data-engineering-ai/build-a-spark-connect-client</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/build-a-spark-connect-client</guid>
+      <pubDate>Sat, 17 Oct 2026 00:00:00 GMT</pubDate>
+      <description>How to build a Spark Connect client from the protocol up, in OCaml: compile the spark/connect protos, speak gRPC over HTTP/2 (ExecutePlan, AnalyzePlan, grpc-status-details-bin), build Relation and Expression plan trees with plan_id, decode the Arrow IPC batches each response carries, write Arrow for LocalRelation, and surface Spark error classes and SQLSTATEs. Includes the ocaml-protoc encoding bug behind &apos;Invalid protobuf byte sequence&apos;, a protocol coverage table tested on Spark 4.1.3, 4.2.0 and 4.3.0-rc1, and what the client still can&apos;t do. Originally published by systems/null: https://systemsnull.net/posts/data-engineering-ai/build-a-spark-connect-client</description>
+      <dc:creator>Lisa N. Cao</dc:creator>
+      <category>Apache Spark</category>
+      <category>spark</category>
+      <category>spark-connect</category>
+      <category>ocaml</category>
+      <category>arrow</category>
+      <category>grpc</category>
+    </item>
+    <item>
+      <title>All About Iceberg&apos;s File Format API: simplifying the engine/format interface and Parquet&apos;s multimodal future</title>
+      <link>https://systemsnull.net/posts/data-engineering-ai/iceberg-file-format-api</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/iceberg/iceberg-file-format-api</guid>
+      <pubDate>Mon, 12 Oct 2026 00:00:00 GMT</pubDate>
+      <description>Apache Iceberg&apos;s File Format API (1.11, 1.12) explained with a runnable Java program: FormatModelRegistry keyed on the closed FileFormat enum (Parquet, Avro, ORC) and an open set of engine row types (Spark InternalRow, Flink RowData, Record), ReadBuilder and dataWriteBuilder, the &apos;Format model is not registered&apos; error, the compatibility kit (TCK), the Vortex PR, and why multimodal support is arriving as Parquet FILE and VECTOR types rather than new file formats. Originally published by systems/null: https://systemsnull.net/posts/data-engineering-ai/iceberg-file-format-api</description>
+      <dc:creator>Lisa N. Cao</dc:creator>
+      <category>Iceberg</category>
+      <category>apache-iceberg</category>
+      <category>parquet</category>
+      <category>multimodal</category>
+      <category>lakehouse</category>
+    </item>
+    <item>
+      <title>An Idiot&apos;s Guide to Spark Connect Clients</title>
+      <link>https://systemsnull.net/posts/data-engineering-ai/idiots-guide-spark-connect-clients</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/idiots-guide-spark-connect-clients</guid>
+      <pubDate>Mon, 05 Oct 2026 00:00:00 GMT</pubDate>
+      <description>Everything you need to go from \&quot;what is Spark?\&quot; to running jobs on a Spark Connect server from Python, Scala, Go, Rust or Swift, and working out what went wrong when it doesn&apos;t work. Originally published by systems/null: https://systemsnull.net/posts/data-engineering-ai/idiots-guide-spark-connect-clients</description>
+      <dc:creator>Lisa N. Cao</dc:creator>
+      <category>Apache Spark</category>
+      <category>spark</category>
+      <category>spark-connect</category>
+      <category>pyspark</category>
+    </item>
+    <item>
+      <title>A Field Guide to Apache Iceberg 1.12</title>
+      <link>https://datacircus.substack.com/p/a-field-guide-to-apache-iceberg-112</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/iceberg/iceberg-1-12-field-guide</guid>
+      <pubDate>Thu, 01 Oct 2026 00:00:00 GMT</pubDate>
+      <description>This release is a consolidation effort that focuses on correctness, stability, and paving the path for V4 readiness. Originally published by Distributed Thoughts: https://datacircus.substack.com/p/a-field-guide-to-apache-iceberg-112</description>
+      <dc:creator>Scott Haines</dc:creator>
+      <category>Iceberg</category>
+      <category>apache-iceberg</category>
+      <category>release</category>
+      <category>v4</category>
+      <category>flink</category>
+      <category>variant</category>
+      <category>kafka-connect</category>
+    </item>
+    <item>
+      <title>TUTORIAL: How to Build an Open Lakehouse on Your Laptop</title>
+      <link>https://systemsnull.net/posts/data-engineering-ai/open-lakehouse-on-your-laptop</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/open-lakehouse-on-your-laptop</guid>
+      <pubDate>Thu, 01 Oct 2026 00:00:00 GMT</pubDate>
+      <description>A self-contained tutorial that builds a complete open lakehouse in an empty folder, one layer at a time, from S3-compatible storage and Delta tables through Unity Catalog, Iceberg readers, declarative pipelines, Real-Time Mode and stateful streaming, Airflow and MLflow. Originally published by systems/null: https://systemsnull.net/posts/data-engineering-ai/open-lakehouse-on-your-laptop</description>
+      <dc:creator>Lisa N. Cao</dc:creator>
+      <category>Apache Spark</category>
+      <category>spark</category>
+      <category>delta</category>
+      <category>apache-iceberg</category>
+      <category>unity-catalog</category>
+      <category>lakehouse</category>
+      <category>streaming</category>
+      <category>tutorial</category>
+    </item>
+    <item>
+      <title>Hosting an Entire Open Lakehouse on Port 8080</title>
+      <link>https://systemsnull.net/posts/data-engineering-ai/lakehouse-at-home-demos</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/lakehouse-at-home-demos</guid>
+      <pubDate>Tue, 29 Sep 2026 00:00:00 GMT</pubDate>
+      <description>Building lakehouse-at-home, a desktop stack for testing new Apache Spark and Iceberg releases before demoing them: Spark 4.0 and 4.1 side by side in Docker, Iceberg JDBC catalog on Postgres, SeaweedFS S3, Unity Catalog OSS, Kafka, Airflow with SparkPipelinesOperator, Spark Connect, Real-Time Mode latency on 4.1, and building an Iceberg runtime for a Spark 5.0 snapshot to test AUTO CDC. The exact Hadoop and AWS SDK pins, and every port collision on 8080. Originally published by systems/null: https://systemsnull.net/posts/data-engineering-ai/lakehouse-at-home-demos</description>
+      <dc:creator>Lisa N. Cao</dc:creator>
+      <category>Apache Spark</category>
+      <category>spark</category>
+      <category>apache-iceberg</category>
+      <category>lakehouse</category>
+      <category>open-source</category>
+    </item>
+    <item>
+      <title>Most PySpark Tuning Advice Starts in the Wrong Place</title>
+      <link>https://systemsnull.net/posts/data-engineering-ai/python-performance-in-spark</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/python-performance-in-spark</guid>
+      <pubDate>Mon, 28 Sep 2026 00:00:00 GMT</pubDate>
+      <description>PySpark runs DataFrame code in the JVM at native speed, and almost everything that makes it slow happens where data crosses into Python. Ordered by how much each one bought in my own measurements: stay in the JVM, batch the crossing, don&apos;t produce the data, skip pandas for grouped work, take the JVM out of the client, and give Python the memory it actually uses. Originally published by systems/null: https://systemsnull.net/posts/data-engineering-ai/python-performance-in-spark</description>
+      <dc:creator>Lisa N. Cao</dc:creator>
+      <category>Apache Spark</category>
+      <category>spark</category>
+      <category>pyspark</category>
+      <category>performance</category>
+      <category>arrow</category>
+      <category>spark-connect</category>
+    </item>
+    <item>
+      <title>Stop Blaming Serialization for Slow Python UDFs</title>
+      <link>https://systemsnull.net/posts/data-engineering-ai/pyspark-udf-showdown</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/pyspark-udf-showdown</guid>
+      <pubDate>Mon, 28 Sep 2026 00:00:00 GMT</pubDate>
+      <description>Spark uses the word Arrow for a pandas conversion setting, a UDF transport and operator, and a data type your function receives. The difference between them is most of the difference in UDF performance, and my own benchmark confused two of them. Originally published by systems/null: https://systemsnull.net/posts/data-engineering-ai/pyspark-udf-showdown</description>
+      <dc:creator>Lisa N. Cao</dc:creator>
+      <category>Apache Spark</category>
+      <category>spark</category>
+      <category>pyspark</category>
+      <category>arrow</category>
+      <category>benchmarks</category>
+    </item>
+    <item>
+      <title>AUTO_CDC: Turning an event log into current state with Spark Declarative Pipelines</title>
+      <link>https://systemsnull.net/posts/data-engineering-ai/auto-cdc-declarative-pipelines</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/auto-cdc-declarative-pipelines</guid>
+      <pubDate>Mon, 28 Sep 2026 00:00:00 GMT</pubDate>
+      <description>AUTO CDC (create_auto_cdc_flow) in Apache Spark 4.2 Declarative Pipelines, tested on messy data: SCD Type 1, keys, sequence_by, apply_as_deletes, out-of-order and stale events, and which targets work (Iceberg with JDBC, Hive, REST and Glue catalogs) and which don&apos;t (Parquet: AUTOCDC_TARGET_DOES_NOT_SUPPORT_MERGE; Delta, which lacks SupportsRowLevelOperations). The contract it leaves on your side: a unique, non-null sequence and deletes as events. Originally published by systems/null: https://systemsnull.net/posts/data-engineering-ai/auto-cdc-declarative-pipelines</description>
+      <dc:creator>Lisa N. Cao</dc:creator>
+      <category>Apache Spark</category>
+      <category>spark</category>
+      <category>declarative-pipelines</category>
+      <category>cdc</category>
+      <category>apache-iceberg</category>
+    </item>
+    <item>
+      <title>From Pickle to Arrow: A Decade of Moving Data Between Spark&apos;s JVM and Python</title>
+      <link>https://systemsnull.net/posts/data-engineering-ai/arrow-and-spark</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/arrow-and-spark</guid>
+      <pubDate>Mon, 28 Sep 2026 00:00:00 GMT</pubDate>
+      <description>How Apache Arrow replaced pickle at every JVM-to-Python boundary in PySpark, from toPandas() in Spark 2.3 to pandas UDFs, mapInArrow, applyInArrow, Spark Connect, Arrow-optimized Python UDFs (useArrow=True) and @arrow_udf in 4.1, to the 4.2 defaults. Why spark.sql.execution.arrow.pyspark.enabled and spark.sql.execution.pythonUDF.arrow.enabled control different things, with benchmark numbers, and the one conversion that remains inside Spark&apos;s own engine. Originally published by systems/null: https://systemsnull.net/posts/data-engineering-ai/arrow-and-spark</description>
+      <dc:creator>Lisa N. Cao</dc:creator>
+      <category>Apache Spark</category>
+      <category>spark</category>
+      <category>pyspark</category>
+      <category>arrow</category>
+      <category>history</category>
+    </item>
+    <item>
+      <title>Apache Iceberg 1.11.0 Release</title>
+      <link>https://iceberg.apache.org/blog/apache-iceberg-1.11.0-release/</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/iceberg/iceberg-1-11-0-release</guid>
+      <pubDate>Tue, 16 Jun 2026 00:00:00 GMT</pubDate>
+      <description>Iceberg 1.11.0 lands the biggest REST catalog upgrade since the protocol was introduced, plus encryption, geospatial types, SQL UDFs, Spark 4.1 and Flink 2.1 support, and the first foundations of Format V4. Originally published by Apache Iceberg: https://iceberg.apache.org/blog/apache-iceberg-1.11.0-release/</description>
+      <dc:creator>Apache Iceberg PMC</dc:creator>
+      <category>Iceberg</category>
+      <category>apache-iceberg</category>
+      <category>release</category>
+      <category>rest-catalog</category>
+      <category>spark</category>
+      <category>flink</category>
+    </item>
+    <item>
+      <title>Integrating the Rust Delta Kernel into ClickHouse</title>
+      <link>https://openlakehouse.io/blog/delta-lake/clickhouse-delta-kernel</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/delta-lake/clickhouse-delta-kernel</guid>
+      <pubDate>Mon, 18 May 2026 00:00:00 GMT</pubDate>
+      <description>How the ClickHouse team adopted delta-kernel-rs to offload Delta protocol handling, unlock writes, schema evolution, time travel, CDF, and pruning — and what it took to ship a Rust library inside a C++ database.</description>
+      <dc:creator>Melvyn Peignon, Kseniia Sumarokova, Raul Marin</dc:creator>
+      <category>Delta Lake</category>
+      <category>delta-lake</category>
+      <category>clickhouse</category>
+      <category>rust</category>
+      <category>delta-kernel</category>
+      <category>query-engine</category>
+    </item>
+    <item>
+      <title>Delta Grows Up: Writes, Unity Catalog and Time Travel</title>
+      <link>https://openlakehouse.io/blog/delta-lake/duckdb-delta-grows-up</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/delta-lake/duckdb-delta-grows-up</guid>
+      <pubDate>Wed, 06 May 2026 00:00:00 GMT</pubDate>
+      <description>DuckDB&apos;s Delta and Unity Catalog extensions shed their experimental tags — now with INSERT writes, time travel, Unity Catalog coordination, and Catalog Managed Tables.</description>
+      <dc:creator>Ben Fleis</dc:creator>
+      <category>Delta Lake</category>
+      <category>delta-lake</category>
+      <category>duckdb</category>
+      <category>unity-catalog</category>
+      <category>time-travel</category>
+      <category>writes</category>
+    </item>
+    <item>
+      <title>From Black Box to Observability: Tracing OpenClaw with MLflow</title>
+      <link>https://openlakehouse.io/blog/agentic/openclaw-tracing</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/agentic/openclaw-tracing</guid>
+      <pubDate>Tue, 05 May 2026 00:00:00 GMT</pubDate>
+      <description>How to add MLflow Tracing to OpenClaw so every autonomous agent run becomes a fully inspectable execution timeline — locally, with your data on your machine.</description>
+      <dc:creator>Yuki Watanabe</dc:creator>
+      <category>Agentic</category>
+      <category>mlflow</category>
+      <category>openclaw</category>
+      <category>tracing</category>
+      <category>agents</category>
+      <category>observability</category>
+      <category>ai-gateway</category>
+    </item>
+    <item>
+      <title>Delta 4.2.0 Released</title>
+      <link>https://openlakehouse.io/blog/delta-lake/delta-4-2-released</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/delta-lake/delta-4-2-released</guid>
+      <pubDate>Fri, 17 Apr 2026 00:00:00 GMT</pubDate>
+      <description>Delta Lake 4.2 advances on two fronts — Kernel expands outward with a new Flink connector, streaming improvements, and broader data type support, while catalog-managed tables mature with atomic operations, schema evolution from SQL, and synchronous UniForm.</description>
+      <dc:creator>Scott Haines, Zheng Hu, Alex Jiang</dc:creator>
+      <category>Delta Lake</category>
+      <category>delta-lake</category>
+      <category>release</category>
+      <category>kernel</category>
+      <category>flink</category>
+      <category>unity-catalog</category>
+      <category>uniform</category>
+    </item>
+    <item>
+      <title>Delta Lake 4.1.0 Released</title>
+      <link>https://openlakehouse.io/blog/delta-lake/delta-lake-4-1-0-released</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/delta-lake/delta-lake-4-1-0-released</guid>
+      <pubDate>Sun, 01 Mar 2026 00:00:00 GMT</pubDate>
+      <description>Delta Lake 4.1.0 ships Apache Spark 4.1.0 support, catalog-managed table enhancements, server-side planning, atomic CTAS for UC tables, and conflict-free feature enablement.</description>
+      <dc:creator>Zheng Hu, Scott Haines</dc:creator>
+      <category>Delta Lake</category>
+      <category>delta-lake</category>
+      <category>release</category>
+      <category>spark</category>
+      <category>unity-catalog</category>
+      <category>kernel</category>
+    </item>
+    <item>
+      <title>The Next Evolution of Delta: Catalog-Managed Tables</title>
+      <link>https://openlakehouse.io/blog/delta-lake/delta-catalog-managed-tables</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/delta-lake/delta-catalog-managed-tables</guid>
+      <pubDate>Mon, 02 Feb 2026 00:00:00 GMT</pubDate>
+      <description>How catalog-managed commits shift transaction coordination from the filesystem to Unity Catalog, making the catalog the single source of truth for Delta table state.</description>
+      <dc:creator>Benjamin Mathew, Scott Sandre, Scott Haines</dc:creator>
+      <category>Delta Lake</category>
+      <category>delta-lake</category>
+      <category>unity-catalog</category>
+      <category>catalog-managed</category>
+      <category>spark</category>
+      <category>governance</category>
+    </item>
+  </channel>
+</rss>

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Calendar, Search, Users } from "lucide-react";
+import { Calendar, Rss, Search, Users } from "lucide-react";
 import { BlogCard } from "@/components/blog/BlogCard";
 import { buttonVariants } from "@/components/ui/button";
 import { authors, categories, formatCategory, posts, postsByCategory, type Post } from "@/content/content";
@@ -34,19 +34,7 @@ const chipClass = (active: boolean) =>
 export const BlogIndex = ({ category }: { category?: string }) => {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
-  const searchRef = useRef<HTMLInputElement>(null);
   const latestRef = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        searchRef.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
 
   const base = category ? postsByCategory(category) : posts;
   const q = query.trim().toLowerCase();
@@ -89,7 +77,6 @@ export const BlogIndex = ({ category }: { category?: string }) => {
           <label className="relative block">
             <span className="sr-only">Search the blog</span>
             <input
-              ref={searchRef}
               type="search"
               value={query}
               onChange={(e) => {
@@ -120,6 +107,10 @@ export const BlogIndex = ({ category }: { category?: string }) => {
               {formatCategory(c)} <span className="font-mono text-xs opacity-70">{categoryCounts[c]}</span>
             </Link>
           ))}
+          {/* Static file, not a route: a plain link so the browser fetches it. */}
+          <a href="/feed.xml" className={cn(chipClass(false), "ml-auto")}>
+            <Rss aria-hidden="true" className="h-3.5 w-3.5" /> RSS
+          </a>
         </nav>
 
         {showFeatured && lead && (

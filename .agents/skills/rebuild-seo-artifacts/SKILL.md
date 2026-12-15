@@ -21,6 +21,7 @@ use to discover and cite content. They are generated, never hand-edited.
 | `public/llms-full.txt` | Full text of every published article, for LLM retrieval |
 | `public/reference-architectures.json` | Every reference architecture, component and industry lens |
 | `public/reference-architectures/**.md` | Markdown twin of each architecture and industry page |
+| `public/feed.xml` | RSS 2.0 feed of blog posts, newest first; republished posts link to their canonical source |
 
 ## Single source of truth
 
@@ -30,6 +31,7 @@ use to discover and cite content. They are generated, never hand-edited.
 - **Content**: `src/content/posts/**` and `src/content/authors/*.mdx`. The
   generator reads frontmatter (`title`, `date`, `excerpt`, `include`, `status`,
   `originalUrl`, `originalPublisher`).
+- **Tag pages**: `/tags/<tag>` gets a sitemap entry for every tag on a published post, podcast write-up or talk. Talk tags come from `src/content/talk-tags.ts`; the generator reads the same rule, so keep them in step.
 - **Static routes**: `staticEntries`, `TECH_CATEGORIES`, and `TECH_PILLARS` in
   [scripts/generate-seo.ts](../../../scripts/generate-seo.ts) must mirror the
   routes in [src/AppRoutes.tsx](../../../src/AppRoutes.tsx). Podcast episodes come from `src/content/podcast/episodes.json`, written by `scripts/fetch-podcast.ts` (runs first in predev/prebuild).
@@ -74,6 +76,7 @@ After regenerating, confirm:
       `SITE_URL` origin.
 - [ ] New/changed posts appear in `sitemap.xml`, `llms.txt`, and
       `llms-full.txt`; drafts/previews do NOT.
+- [ ] `python3 -c "import xml.dom.minidom;xml.dom.minidom.parse('public/feed.xml')"` passes.
 - [ ] `public/robots.txt` `Sitemap:` line matches the `SITE_URL` origin.
 - [ ] No `openlakehouse-guide-hub.lovable.app` (or other stale origin) remains:
       `rg -n "lovable.app" public src/lib/seo.ts index.html` returns nothing.
