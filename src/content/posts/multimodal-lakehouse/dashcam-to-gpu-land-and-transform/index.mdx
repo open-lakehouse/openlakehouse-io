@@ -24,13 +24,14 @@ import img7 from "./p2-29-map1.png";
 
 In [Part 1](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction) of the multimodal lakehouse series, we looked at a self-driving model that hesitates in rare situations and how we want to improve it. In this part, we'll focus on landing those rare training examples in the multimodal lakehouse and transforming the data so we can start experimenting with it. We'll cover:
 
-- How the FILE type stores binary data like dashcam video and lidar images.
+- How the FILE type stores binary data like dashcam video and lidar sweeps.
 - How files land in the multimodal lakehouse.
 - How to process this unstructured data and transform every frame into an embedding.
 - How to productionize the ETL with declarative pipelines that keep everything up to date as new drives arrive.
 
 This is Part 2 of the series:
 
+- [Part 1: Series introduction](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction)
 - **Part 2: Land and transform**
 - [Part 3: Mine and curate](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate)
 - [Part 4: Train](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-train)
@@ -69,9 +70,9 @@ A file push API can land a frame in one call. The table declares its frame colum
 - A key makes the push safe to retry, so a retry gets the first answer back, not a second row.
 
 <img src={img1} alt="A sequence diagram of one push between a depot uploader, the file push API, the table's storage and the fleet's frames table, in which the frame's bytes go straight to storage and a new row lands with its BLOB value, speed and next turn" />
-*The frame's bytes go straight to the table's storage*
+*The frame's bytes go straight to the table's storage.*
 
-Under the hood, there are three ways to keep a large binary like an image or video.
+Under the hood, there are three ways to keep a large binary like an image or video:
 
 - Inline, in the row: This suits small values like a camera's calibration settings, a few kilobytes per row, but every read of the column carries the bytes, so the fleet's frames and clips would balloon every file and slow even a scan of speed.
 - Packed into a shared object: Many small files share one object, and each row points at its own range of bytes, with an offset and a size. This makes sense for low-fidelity images.
@@ -91,7 +92,7 @@ You can also create FILE columns on files that already sit in cloud storage, suc
 
 The next job is transforming the files into columns a model can use. Unstructured data needs much heavier functions than traditional analytics, such as turning each dashcam frame into an embedding, or calling a language model to describe the scene in one line.
 
-One LLM call sends every frame to an image embedding model served on GPUs and writes each embedding beside its frame, so embedding billions of frames becomes one more column in the pipeline.
+One AI function call sends every frame to an image embedding model served on GPUs and writes each embedding beside its frame, so embedding billions of frames becomes one more column in the pipeline.
 
 Parquet's vector type promises that every embedding has exactly the same length, with no missing or invalid numbers, which readers and index builders can trust instead of having to check every row.
 
@@ -125,7 +126,7 @@ That completes the first step. Files from the fleet land once in the multimodal 
 
 ## Up next
 
-We will cover [mining the driving data for the cases we want to improve the data on and curating the training set](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate). We will describe what the model gets wrong in new columns without rewriting the table, find more examples like them, remove near-duplicates and branch the data for each experiment.
+We will cover [mining the driving data for the examples the model gets wrong and curating the training set](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate). We will describe the model's mistakes in new columns without rewriting the table, find more examples like them, remove near-duplicates and branch the data for each experiment.
 
 - [Part 1: Series introduction](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction)
 - **Part 2: Land and transform**
