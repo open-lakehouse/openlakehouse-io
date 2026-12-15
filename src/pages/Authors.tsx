@@ -2,7 +2,10 @@ import { Link } from "react-router-dom";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { Seo } from "@/components/Seo";
-import { authors } from "@/content/content";
+import { authors, postsByAuthor } from "@/content/content";
+import { episodesHostedBy } from "@/content/podcast";
+
+const countLabel = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 const authorList = Object.values(authors).sort((a, b) =>
   a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
@@ -54,6 +57,15 @@ const Authors = () => (
                   {author.role && (
                     <p className="mt-1 text-sm text-muted-foreground">{author.role}</p>
                   )}
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {[
+                      postsByAuthor(author.slug).length && countLabel(postsByAuthor(author.slug).length, "post"),
+                      episodesHostedBy(author.slug).length &&
+                        countLabel(episodesHostedBy(author.slug).length, "episode"),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
                 </div>
               </Link>
             </li>

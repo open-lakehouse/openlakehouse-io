@@ -163,3 +163,7 @@ export const episodeJsonLd = (e: Episode) => ({
   partOfSeries: { "@type": "PodcastSeries", "@id": seriesJsonLd["@id"], name: SHOW.title, url: seriesJsonLd.url },
   author: seriesJsonLd.author,
 });
+
+/** Episodes an author co-hosts. Every episode is hosted by each show host in SHOW.hostSlugs. */
+export const episodesHostedBy = (authorSlug: string): Episode[] =>
+  SHOW.hostSlugs.includes(authorSlug) ? episodes : [];
