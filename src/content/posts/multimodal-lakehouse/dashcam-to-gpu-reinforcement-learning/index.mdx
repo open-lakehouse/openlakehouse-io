@@ -53,7 +53,7 @@ A simulator worker runs the current model through the scenario one step at a tim
 
 One full attempt, from the stop line to the far side of the intersection, is called a rollout, and every step of it becomes a row in the table.
 
-Thousands of simulations run at once, often packed onto a few machines, all streaming steps into the same table. An attempt that crashes after a few steps can take a few kilobytes and one that runs a full minute hundreds of megabytes, so the table has to be planned around bytes rather than rows.
+Thousands of simulations run at once, often packed onto a few machines, all streaming steps into the same table. An attempt that crashes after a few steps can take a few kilobytes, and one that runs a full minute, hundreds of megabytes, so the table has to be planned around bytes rather than rows.
 
 In many setups, the camera encoder, the part of the model that turns a frame into numbers, is frozen during this stage, so its output for a frame never changes. The worker already computed those numbers to choose the action, so it saves them in the same row as an embedding, the way the fleet's frames got theirs in part 2. The trainer needs them for every step.
 
@@ -63,7 +63,7 @@ When an attempt ends, a grader scores it:
 - Did it keep clear of the cyclist in the crosswalk?
 - Was the ride smooth?
 
-That score is the reward, but the trainer learns more from how much better or worse an attempt did than expected, which is called its advantage. Some methods get the expected score from a second network, others from the average of several attempts at the same scenario, and both scores become columns beside the steps.
+That score is the reward, but the trainer learns more from how much better or worse an attempt did than expected, which is called its advantage. Some methods get the expected score from a second network, others from the average of several attempts at the same scenario, and the reward and the advantage both become columns beside the steps.
 
 <img src={img1} alt="A grader checks an attempt's steps, finds the turn completed, the cyclist kept clear and the ride only fairly smooth, and gives a reward of 0.82, while four attempts at the same scenario average 0.57 and get advantages from plus 0.34 to minus 0.42" />
 *In this illustrative example, attempt A scores 0.82 against the group's average of 0.57, so its advantage is +0.25.*
@@ -122,7 +122,7 @@ Most training systems pass attempts to the trainer through memory, the fastest p
 <img src={img4} alt="The rollout table, one row per step, with a BLOB frame, the scenario and time, steer and brake, the frame embedding and checkpoint ckpt-42, and empty reward and advantage cells that are filled in when the attempt ends" />
 *Each step is a full multimodal row, and its reward and advantage stay empty until the attempt ends.*
 
-Teams that run this at scale build a layer for traces and rollouts, and one way to solve it is a separate store, with its own copy and its own permissions. On the same open files, under one catalog, the model's own attempts get the same permissions, lineage and search as the fleet's recordings, with nothing to copy first.
+Teams that run this at scale build a layer for traces and rollouts, and one way to build it is a separate store, with its own copy and its own permissions. On the same open files, under one catalog, the model's own attempts get the same permissions, lineage and search as the fleet's recordings, with nothing to copy first.
 
 Writing that table directly is hard. With ordinary commits, each worker commits its batch of steps as a new numbered version, and only one commit can become each version.
 
@@ -180,7 +180,7 @@ When an attempt ends, the grader fills in its reward, and once every attempt at 
 
 The trainer then reads only the embeddings, actions and advantages, while the frames stay in storage.
 
-What exactly did a model learn from? Every step records the checkpoint that drove it, and each training run logs the table versions it read in MLflow.
+What exactly did a model learn from? Every step records the checkpoint that drove it, and each training run logs in MLflow the table versions it read.
 
 When checkpoint 43 behaves badly, its MLflow run shows it read versions 14 to 21, so the team can read those versions again for the steps checkpoint 42 drove. That returns exactly the attempts that trained it, for as long as the versions are kept.
 
@@ -202,7 +202,7 @@ Those are the right needs, and on the open tables, each one has an answer:
 - The improvement loop runs on the same tables, from this part's scored attempts to the failure checks on branches in part 6.
 
 <img src={img9} alt="A table of four needs for trace and rollout data, fresh rows, text and JSON in large payloads, large fields read only when asked, and learning from the outcomes, comparing one way to meet each in a store built for traces with the answer on the governed tables" />
-*Every need a store built for traces meets has an answer on the governed tables.*
+*Every need that a store built for traces meets has an answer on the governed tables.*
 
 Put together, practice runs on the same governed copy as everything before it. Each candidate is evaluated against the current champion, and the best one goes back to the fleet, which records the next round of mistakes to learn from.
 
