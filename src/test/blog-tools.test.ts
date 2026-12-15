@@ -131,9 +131,19 @@ describe("checkPost", () => {
     const p = good();
     p.data.excerpt = undefined;
     p.data.authors = ["nobody"];
-    p.body += "\nTODO(import): fix this\n\n```text\nTODO in code is fine\n```\n";
+    p.body += "\nTODO(import): fix this\n\nThe source's TODO says the list can go stale.\n\n```text\nTODO: in code is fine\n```\n";
     expect(errors(p)).toEqual(expect.arrayContaining(["excerpt-missing", "author-unknown", "todo"]));
     expect(checkPost(p).filter((f) => f.code === "todo")).toHaveLength(1);
+  });
+
+  it("flags drafting placeholders, but not links or code", () => {
+    const p = good();
+    p.body += "\nA claim. [VERIFY: the 0.11 default] More. [AUTHOR: an anecdote] And [TK].\n\nSee [the docs](https://delta.io).\n\n```rust\nlet v = vec![TK];\n```\n";
+    expect(checkPost(p).filter((f) => f.code === "placeholder").map((f) => f.message)).toEqual([
+      'Placeholder left in the body: "[VERIFY: the 0.11 default]"',
+      'Placeholder left in the body: "[AUTHOR: an anecdote]"',
+      'Placeholder left in the body: "[TK]"',
+    ]);
   });
 
   it("checks series registration, part numbers, and clashes", () => {
