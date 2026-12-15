@@ -269,8 +269,13 @@ export const externalLabel = (p: Post) => {
 export const postsByAuthor = (slug: string) =>
   posts.filter((p) => p.authorSlugs.includes(slug));
 
+/**
+ * Posts in a category's folder, plus posts filed elsewhere that carry the
+ * category's slug as a tag (an Iceberg post tagged unity-catalog also lists
+ * under Unity Catalog). The post's URL stays under its own folder.
+ */
 export const postsByCategory = (category: string) =>
-  posts.filter((p) => p.category === category);
+  posts.filter((p) => p.category === category || p.tags.includes(category));
 
 export const learnPostsByCategory = (category: string) =>
   learnPosts.filter((p) => p.category === category);

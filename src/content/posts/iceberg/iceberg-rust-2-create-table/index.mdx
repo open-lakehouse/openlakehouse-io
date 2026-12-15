@@ -1,0 +1,340 @@
+---
+title: "Creating an Iceberg Table from Rust"
+subtitle: "Getting Started with Iceberg Rust, part 2 of 6"
+date: 2026-12-09
+authors: [scott-haines]
+excerpt: "Creating an Iceberg table from iceberg-rust sends Unity Catalog a schema and little else: the catalog decides where the table lives, writes its first metadata.json, and owns its field IDs, the numbers that, unlike names and positions, are each column's identity."
+tags: [apache-iceberg, rust, iceberg-rust, unity-catalog, iceberg-rest-catalog, schema-evolution]
+include: [blog]
+kind: post
+status: published
+series: iceberg-rust
+seriesPart: 2
+---
+
+import fig01FieldIds from "./fig-01-field-ids.gif";
+import fig02CreatePath from "./fig-02-create-path.gif";
+import fig03FirstMetadata from "./fig-03-first-metadata.svg";
+
+Every seat on our plane has an identity: seat A through X, in row 1 through N. Bob is in row 1, seat A. The crew doesn't find Bob by the order passengers boarded, or by how his name is spelled on the boarding pass. They find him in 1A. Reprint his pass with a nickname, and 1A is still 1A. The seat number is the identity, and the name is only what we call whoever sits there.
+
+Apache Iceberg gives every column the same kind of identity. Each field in a table's schema carries an integer ID, and data files store each column's values under that ID, so a reader finds a column by its number, not by its name or its position. Rename `fare_usd` to `fare`, and the data stays in its seat.
+
+In [part 1](/blog/iceberg/iceberg-rust-1-connect), our pilot made its first radio call: iceberg-rust, from the [Apache Iceberg Rust](https://github.com/apache/iceberg-rust) project, connected to Unity Catalog (UC), learned its prefix from `GET /v1/config`, and found an empty catalog. Part 1 ended with a pilot and no plane. In this post, we build the plane.
+
+Creating a table from Rust looks like three builder calls: a schema, a `TableCreation`, and `create_table`. Most of the work happens on the server, though. The catalog decides where the table lives, writes its first metadata file itself, owns its field IDs, and adds a property we never sent. Even the format version takes a detour: lesson 02 asks for version 3 with a table property, because the `TableCreation` field meant for it never leaves our process. By the end of this post, we'll know which side decides each of those, and why lesson 02 reads its schema back from the catalog instead of trusting the one it built.
+
+## Run lesson 02 and create `iceberg_rust.rides`
+
+With the stack from part 1 still running (`just up`), lesson 02 creates the namespace and the table that the rest of the series builds on:
+
+```sh
+just rust::lesson 02
+```
+
+```text
+created namespace iceberg_rust
+created iceberg_rust.rides
+  format version   : V3
+  next row id      : 0
+  table uuid       : e127d552-65da-4138-a8aa-ef983f11233f
+  location         : s3://uc-warehouse/__unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7
+  metadata.json    : s3://uc-warehouse/__unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/metadata/00000-07becec3-2d43-4ad8-93da-c731cf5c6bf2.metadata.json
+  snapshots        : 0
+
+schema as stored by the catalog (id: name: type):
+table {
+  1: ride_id: required long 
+  2: rider: required string 
+  3: city: optional string 
+  4: pickup_at: required timestamptz 
+  5: distance_km: optional double 
+  6: fare_usd: optional double fare including tip
+}
+```
+
+That's our plane, and a few of its lines are worth a second look. It's format version 3. The table has two UUIDs that don't match, one in its `location` and one of its own. Its first metadata file is named `00000-…`. It has zero snapshots. And the schema at the end is labeled "as stored by the catalog," not "as we built it." We'll come back to each one.
+
+## A column's identity is its field ID
+
+So what makes a column the same column from one year to the next? In Iceberg, it's a number. The [table spec](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md#L179) defines a schema as a struct and says of its fields: "Each field in the tuple is named and has an integer id that is unique in the table schema." The name may change, but the ID may not. Renaming a field ["must change the name, but not the field ID."](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md#L322) And data files are read by that ID: ["Columns in Iceberg data files are selected by field id. The table schema's column names and order may change after a data file is written, and projection must be done using field ids."](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md#L338)
+
+That's what makes schema changes safe. A rename touches only the label in the table's metadata. The data files (Apache Parquet, in our case), written long before under the old name, still store the column under field ID 6, and readers match on 6. Before we used table formats, I saw schema changes break pipelines, especially in systems over ordinary Parquet tables that mapped columns by position. Reordering columns could put values under the wrong names. That's one reason to use open table formats such as Iceberg: its metadata gives columns stable field IDs that survive renames and reordering.
+
+So let's give it a rule of thumb: **names are labels, IDs are identity**.
+
+<Figure src={fig01FieldIds} alt={"An animation of field IDs as a column's identity: the rides schema lists six fields with IDs 1 to 6, and a Parquet data file stores each column under its PARQUET:field_id. Renaming fare_usd to fare changes only the schema's label, so field 6 still matches the file's fare_usd column."} />
+
+*The rename changes the label in the schema. The data file never hears about it, and field 6 still finds its column.*
+
+*New to Iceberg?* Schema evolution means changing a table's schema in place: adding, dropping, renaming, or reordering columns, or widening a type. Because files are read by field ID, those changes live in the table's metadata, and the data files stay as they are.
+
+## Check with `HEAD` before creating with `POST`
+
+Lesson 02 starts the way a careful person would: make sure the namespace exists, then check whether the table does. From [`rust/examples/02_create_table.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/02_create_table.rs#L44-L68):
+
+```rust
+    // Namespaces must exist before tables can be created in them.
+    if !catalog.namespace_exists(&namespace).await? {
+        catalog
+            .create_namespace(&namespace, Default::default())
+            .await?;
+        println!("created namespace {}", namespace.join("."));
+    }
+
+    if catalog.table_exists(&ident).await? {
+        if !recreate {
+            let table = catalog.load_table(&ident).await?;
+            let version = table.metadata().format_version();
+            println!("{ident} already exists (pass --recreate to start over)");
+            if version < FormatVersion::V3 {
+                println!(
+                    "  It is format {version:?}, from before the playground moved to v3. \
+                     --recreate starts over as v3."
+                );
+            }
+            println!("\n{}", table.metadata().current_schema());
+            return Ok(());
+        }
+        catalog.drop_table(&ident).await?;
+        println!("dropped {ident}");
+    }
+```
+
+Each check is a single request, and on this stack it's a `HEAD`, because Unity Catalog advertises those routes and iceberg-rust 0.11 consults the advertised list for exactly these two calls ([part 1](/blog/iceberg/iceberg-rust-1-connect#the-first-request-asks-the-catalog-for-its-config)). The namespace is a UC schema, `unity.iceberg_rust` ([also part 1](/blog/iceberg/iceberg-rust-1-connect#a-warehouse-is-a-catalog-and-a-namespace-is-a-schema)).
+
+To see the requests themselves, we can run the lesson under [`just wire-log`](/blog/iceberg/iceberg-rust-1-connect#watch-the-requests-with-just-wire-log), which prints a line for each request, in order with the lesson's own output. Here's the first run, minus its four header lines (paths are relative to `/api/2.1/unity-catalog/iceberg`):
+
+```text
+[rest] GET    200 /v1/config?warehouse=unity
+[rest] HEAD   404 /v1/catalogs/unity/namespaces/iceberg_rust
+[rest] POST   200 /v1/catalogs/unity/namespaces
+created namespace iceberg_rust
+[rest] HEAD   404 /v1/catalogs/unity/namespaces/iceberg_rust/tables/rides
+[rest] POST   200 /v1/catalogs/unity/namespaces/iceberg_rust/tables  vended credentials, expire 01:20:03
+created iceberg_rust.rides
+```
+
+Both `HEAD`s get a 404, so lesson 02 creates both. Run it again, and both get a 204 instead, so it loads the table rather than creating it, then prints its schema:
+
+```text
+[rest] GET    200 /v1/config?warehouse=unity
+[rest] HEAD   204 /v1/catalogs/unity/namespaces/iceberg_rust
+[rest] HEAD   204 /v1/catalogs/unity/namespaces/iceberg_rust/tables/rides
+[rest] GET    200 /v1/catalogs/unity/namespaces/iceberg_rust/tables/rides  vended credentials, expire 01:20:04
+iceberg_rust.rides already exists (pass --recreate to start over)
+```
+
+`--recreate` drops the table first. `drop_table` sends a `DELETE` without `purgeRequested` ([`catalog.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/catalog/rest/src/catalog.rs#L1274-L1283)), and for a managed table like ours, Unity Catalog removes the storage directory either way ([`IcebergRestCatalogService.java`](https://github.com/unitycatalog/unitycatalog/blob/9b024ca1ec65aaedbc49d3d6df4db7e57d1c00d7/server/src/main/java/io/unitycatalog/server/service/IcebergRestCatalogService.java#L877-L880)). The new table gets a new location and new UUIDs.
+
+## Build the schema with IDs, required fields, and a row key
+
+Now the schema itself, from [`02_create_table.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/02_create_table.rs#L70-L86):
+
+```rust
+    // Field IDs 1..=6. `required` fields reject nulls on write.
+    let schema = Schema::builder()
+        .with_fields(vec![
+            NestedField::required(1, "ride_id", Type::Primitive(PrimitiveType::Long)).into(),
+            NestedField::required(2, "rider", Type::Primitive(PrimitiveType::String)).into(),
+            NestedField::optional(3, "city", Type::Primitive(PrimitiveType::String)).into(),
+            // timestamptz: microseconds since the epoch, stored as UTC.
+            NestedField::required(4, "pickup_at", Type::Primitive(PrimitiveType::Timestamptz))
+                .into(),
+            NestedField::optional(5, "distance_km", Type::Primitive(PrimitiveType::Double)).into(),
+            NestedField::optional(6, "fare_usd", Type::Primitive(PrimitiveType::Double))
+                .with_doc("fare including tip")
+                .into(),
+        ])
+        // Identifier fields are Iceberg's notion of a row key (used by upserts).
+        .with_identifier_field_ids(vec![1])
+        .build()?;
+```
+
+Each `NestedField` takes its ID first, then its name and type, and `required` or `optional` says whether its values can be null, which is the spec's own definition. One honest caveat about the comment on top: iceberg-rust 0.11's writer doesn't check `required` by itself. Apache Arrow does, as long as the data is built on the table's own schema, and [part 3](/blog/iceberg/iceberg-rust-3-append#build-the-batch-on-the-tables-own-arrow-schema) shows what happens when it isn't.
+
+The last line before `build()` names an identifier field, Iceberg's row key: two rows with equal identifier fields describe the same ride. It's a statement about meaning, not a constraint. In the [spec's words](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md#L370-L372), "uniqueness of rows by this identifier is not guaranteed or required by Iceberg and it is the responsibility of processing engines or data providers to enforce." Engines that upsert use it. Plain appends ignore it, and in [part 6](/blog/iceberg/iceberg-rust-6-sql#ride-9001-twice-because-identifier-fields-describe-a-key-but-dont-enforce-one) we insert ride 9001 twice to prove it. What iceberg-rust does check, at `build()`, is that each identifier field exists, is required, is a primitive, and isn't a float or a double ([`schema/mod.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/spec/schema/mod.rs#L248-L310)). Name `fare_usd` as the row key, and `build()` returns an error before anything goes over the wire.
+
+*New to Rust?* `NestedField::required(...)` returns a `NestedField`, and `.into()` turns it into the `NestedFieldRef` the builder stores, an [`Arc<NestedField>`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/spec/datatypes.rs#L637): a reference-counted pointer that can be shared without copying the field. `build()` returns a `Result`, so the `?` hands any validation error up to `main`.
+
+## The `createTable` request sends a schema and not much else
+
+With a schema in hand, lesson 02 wraps it in a `TableCreation` and calls `create_table` ([`02_create_table.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/02_create_table.rs#L88-L106)):
+
+```rust
+    let creation = TableCreation::builder()
+        .name(ident.name().to_string())
+        .schema(schema)
+        // No `location`: UC manages it.
+        //
+        // Ask for v3 with the `format-version` table property, which is how an
+        // Iceberg REST request carries the version. iceberg-rust 0.11's REST
+        // client does not send `TableCreation::format_version`, so
+        // `.format_version(V3)` alone would create a v2 table. (iceberg-rust's
+        // catalogs that write metadata themselves, such as the in-memory one,
+        // are the other way around: they read `format_version` and reject the
+        // property.)
+        .properties([(
+            TableProperties::PROPERTY_FORMAT_VERSION.to_string(),
+            "3".to_string(),
+        )])
+        .build();
+
+    let table = catalog.create_table(&namespace, creation).await?;
+```
+
+*New to Rust?* `TableCreation::builder()` is a typed builder, generated by `#[derive(TypedBuilder)]` ([`catalog/mod.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/catalog/mod.rs#L343-L367)). `name` and `schema` are required at compile time: leave out `.schema(...)`, and the program doesn't build.
+
+Notice the comment. There's no location, and the format version rides along as a table property, `format-version` = `3`, though `TableCreation` has a `format_version` field of its own. To see why, we can follow the call into iceberg-rust's REST client. Here's the request `create_table` builds, from [`crates/catalog/rest/src/catalog.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/catalog/rest/src/catalog.rs#L1140-L1153):
+
+```rust
+        let request = HttpRequest::build(
+            client
+                .http_client
+                .request(Method::POST, client.config.tables_endpoint(namespace))
+                .json(&CreateTableRequest {
+                    name: creation.name,
+                    location: creation.location,
+                    schema: creation.schema,
+                    partition_spec: creation.partition_spec,
+                    write_order: creation.sort_order,
+                    stage_create: Some(false),
+                    properties: creation.properties,
+                }),
+        )?;
+```
+
+Every field of `TableCreation` lands in `CreateTableRequest` except one: `format_version` isn't there, which is why lesson 02 sets the property instead. Unset fields are skipped when the request is serialized ([`types.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/catalog/rest/src/types.rs#L247-L275)), so the body that went over the wire is short. `just wire-log` logs it in `wire-log/requests.jsonl`, and it opens with the name and the schema:
+
+```text
+{
+  "name": "rides",
+  "schema": {
+    "schema-id": 0,
+    "identifier-field-ids": [
+      1
+    ],
+    "type": "struct",
+    "fields": [
+      {
+        "id": 1,
+        "name": "ride_id",
+        "required": true,
+        "type": "long"
+      },
+```
+
+Then come the other five fields, exactly as we built them, and it closes with:
+
+```text
+  "stage-create": false,
+  "properties": {
+    "format-version": "3"
+  }
+}
+```
+
+That's the whole request. No location, so the server chooses one. No partition spec, so the table is unpartitioned. No sort order, and no format-version field, because the [REST spec's `CreateTableRequest`](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/open-api/rest-catalog-open-api.yaml#L3746-L3767) doesn't have one. A REST client asks with the property instead. `stage-create: false` asks the server to create the table now, instead of staging it for a later commit. Apart from that property, the schema is all we sent.
+
+## Unity Catalog decides where the table lives and writes `metadata.json`
+
+So what does Unity Catalog do with it? Its [`createTable`](https://github.com/unitycatalog/unitycatalog/blob/9b024ca1ec65aaedbc49d3d6df4db7e57d1c00d7/server/src/main/java/io/unitycatalog/server/service/IcebergRestCatalogService.java#L531-L595) hands the schema to `TableMetadata.newTableMetadata`, Iceberg Java's constructor for a new table's metadata. With no location in the request, the table is `MANAGED`: UC generates a UUID and puts the table at `<managed root>/tables/<that UUID>`, under the reserved `__unitystorage` prefix ([`StagingTableRepository.java`](https://github.com/unitycatalog/unitycatalog/blob/9b024ca1ec65aaedbc49d3d6df4db7e57d1c00d7/server/src/main/java/io/unitycatalog/server/persist/StagingTableRepository.java#L85-L102)). That's why lesson 02 printed two different UUIDs: `e64403c3-…` in the location is UC's, and `e127d552-…` is the table's own `table-uuid`, which Iceberg Java generates for every new table.
+
+Then UC [writes version 0 of the metadata file itself](https://github.com/unitycatalog/unitycatalog/blob/9b024ca1ec65aaedbc49d3d6df4db7e57d1c00d7/server/src/main/java/io/unitycatalog/server/service/IcebergRestCatalogService.java#L597-L659), registers the table in its own database (format `ICEBERG`, its columns, and a pointer to that file), and answers with the metadata plus the vended config we met in [part 1](/blog/iceberg/iceberg-rust-1-connect#two-layers-of-config-and-who-gets-the-last-word) (the `vended credentials` note on `just wire-log`'s line). On our side, iceberg-rust builds the `Table` straight from that response, without reading storage at all ([`catalog.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/catalog/rest/src/catalog.rs#L1179-L1207)).
+
+`just wire-log` is the proof: it printed no `[s3]` line during lesson 02, so the client sent nothing to object storage at all. Listing the bucket afterward, with the stack's own `aws` container, shows exactly one object, the file UC wrote:
+
+```sh
+docker compose run --rm --no-deps --entrypoint sh rustfs-init -c \
+  'AWS_ACCESS_KEY_ID="$RUSTFS_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$RUSTFS_SECRET_KEY" AWS_DEFAULT_REGION="$S3_REGION" aws --endpoint-url "$RUSTFS_ENDPOINT" s3 ls --recursive "s3://$UC_STORAGE_BUCKET/"'
+```
+
+```text
+2026-12-12 00:20:03       1086 __unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/metadata/00000-07becec3-2d43-4ad8-93da-c731cf5c6bf2.metadata.json
+```
+
+Part 1's rule of thumb, [the catalog knows, storage holds](/blog/iceberg/iceberg-rust-1-connect#the-catalog-knows-storage-holds), holds even for a table that's seconds old. Here, the catalog made the only write.
+
+<Figure src={fig02CreatePath} alt={"An animation of lesson 02's create path: iceberg-rust sends GET /v1/config, HEAD for the namespace (404), POST namespaces, HEAD for the table (404), and POST tables to Unity Catalog. Unity Catalog writes 00000-….metadata.json to object storage and registers the table in Postgres, while the client sends nothing to object storage."} />
+
+*Every write in a create belongs to the catalog. The client's line to storage stays quiet.*
+
+## Read the schema back, because the catalog owns the IDs
+
+Why does lesson 02 print the schema "as stored by the catalog"? Because the IDs we sent aren't guaranteed to be the IDs we got. Iceberg Java's `newTableMetadata` starts by reassigning every column ID, in its own words ["to ensure consistency,"](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/core/src/main/java/org/apache/iceberg/TableMetadata.java#L118-L121) counting up from 1. Ours were already 1 through 6, so nothing visibly changed. To watch it happen, we can create a scratch table with IDs 10 and 20 and a row key on 10 (`UC` is the base URL from part 1, `http://localhost:8181/api/2.1/unity-catalog/iceberg`):
+
+```sh
+curl -sS -X POST -H 'Content-Type: application/json' \
+  -d '{"name": "field_ids_demo", "schema": {"type": "struct", "schema-id": 0,
+       "identifier-field-ids": [10], "fields": [
+         {"id": 10, "name": "ride_id", "required": true, "type": "long"},
+         {"id": 20, "name": "rider", "required": false, "type": "string"}]}}' \
+  "$UC/v1/catalogs/unity/namespaces/iceberg_rust/tables" \
+  | jq '.metadata | {"last-column-id", schema: .schemas[0] | {"identifier-field-ids", fields: [.fields[] | {id, name}]}}'
+```
+
+```json
+{
+  "last-column-id": 2,
+  "schema": {
+    "identifier-field-ids": [
+      1
+    ],
+    "fields": [
+      {
+        "id": 1,
+        "name": "ride_id"
+      },
+      {
+        "id": 2,
+        "name": "rider"
+      }
+    ]
+  }
+}
+```
+
+Ten and 20 came back as 1 and 2, and the row key followed its field. That's the reason for the advice at the top of lesson 02: "always read the schema back from the created table rather than reusing the one you built." A `DELETE` on `…/tables/field_ids_demo?purgeRequested=true` cleans up the scratch table (`HTTP 204`).
+
+The IDs aren't the only thing the catalog decided. Here's the whole first `metadata.json`, sorted by who chose each value:
+
+<Figure src={fig03FirstMetadata} alt={"The first metadata.json, sorted by who decided each value: iceberg-rust sent the field names, types, required flags, doc, identifier field, and a format-version property of 3, and Unity Catalog decided the location, table-uuid, field IDs, partition spec, sort order, and the zstd property, turned our property into format version 3, and started next-row-id at 0. No snapshot exists yet."} />
+
+*We sent a schema and asked for v3. The catalog decided everything else, down to the compression codec.*
+
+Most of it comes from Iceberg Java. The `zstd` codec is a default it writes into every new table's properties, one of the ["defaults that apply only to new tables"](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/core/src/main/java/org/apache/iceberg/TableMetadata.java#L91-L104), and part 3's writer reads it. The same method drops reserved properties such as `format-version`, so our property became the table's version, 3, rather than a property ([`TableMetadata.java`](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/core/src/main/java/org/apache/iceberg/TableMetadata.java#L67-L78)). `last-partition-id` is 999 because the table has no partition fields yet, so the first one will get 1000. `next-row-id` starts at 0: no row has an ID yet. And there's no snapshot yet. Copying the file out (`s3 cp <path> -` instead of `s3 ls`) shows the rest:
+
+```text
+  "properties": {
+    "write.parquet.compression-codec": "zstd"
+  },
+  "current-snapshot-id": null,
+  "next-row-id": 0,
+  "refs": {},
+  "snapshots": [],
+```
+
+Unity Catalog keeps its own copy of the columns, too. Its table API (`$UCAPI/tables/unity.iceberg_rust.rides`, with `UCAPI=http://localhost:8181/api/2.1/unity-catalog`) reports the table as `MANAGED` and `ICEBERG`, with six columns listed by position, 0 through 5, and no field IDs ([`IcebergSchemaConverter.java`](https://github.com/unitycatalog/unitycatalog/blob/9b024ca1ec65aaedbc49d3d6df4db7e57d1c00d7/server/src/main/java/io/unitycatalog/server/service/iceberg/IcebergSchemaConverter.java#L33-L50)). That's UC's catalog view, derived from the Iceberg schema on create and again on each commit. Iceberg readers don't use it. They read the schema, IDs and all, from `metadata.json`.
+
+## Two create-time gaps in the format version and partition IDs
+
+So why go to the trouble for v3? Lesson 02's doc comment lists what version 3 of the table spec adds to v2. Row lineage gives every row a stable ID when it's first committed. Columns added later can have default values. New types arrive, such as `variant` and nanosecond timestamps (which Unity Catalog 0.8 rejects). And deletion vectors take the place of position delete files. Row lineage is the one this series shows: in [part 3](/blog/iceberg/iceberg-rust-3-append#with-row-lineage-each-commit-claims-a-block-of-row-ids), the first append claims row IDs `0..5`, one per ride.
+
+Asking for v3 is where the first gap comes in. Two parts of `create_table` don't do what the API suggests, and the playground's conformance suite (`just test-it`) reproduces both on this stack. In its matrix, `memory` is iceberg-rust's in-memory catalog, `unity` is the same client against Unity Catalog, and `gap` means a documented gap reproduced:
+
+```text
+  case                                                       memory          unity
+  format_version_v3_is_honored                               ok              gap
+  format_version_property_creates_v3                         gap             ok
+  partition_spec_ids_are_optional                            ok              gap
+```
+
+The first two rows are the format version. `TableCreation` has a `format_version` field that defaults to V2 ([`catalog/mod.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/catalog/mod.rs#L364-L366)), but the REST client never sends it, so asking for V3 that way creates a V2 table without an error. That's why lesson 02 sets the `format-version` property instead, which [Iceberg Java reads](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/core/src/main/java/org/apache/iceberg/TableMetadata.java#L67-L78) when it builds the metadata. The property works against Unity Catalog, but iceberg-rust's own catalogs that write metadata themselves, like the in-memory one, reject it as reserved ([`table_metadata_builder.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/spec/table_metadata_builder.rs#L247-L271)) and need `format_version` instead. Neither form works for both, so check `format_version()` on the table that comes back, as lesson 02 does.
+
+The last row is partition specs. The REST spec lets a client leave a spec's ID, and its fields' IDs, for the server to assign ([`PartitionSpec`](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/open-api/rest-catalog-open-api.yaml#L2535-L2562)). Unity Catalog parses the request with Iceberg Java's parser, which insists on the spec ID and answers 400, `Cannot parse missing int: spec-id`. Our table is unpartitioned, so lesson 02 never hits this. For a partitioned one, the playground's README gives the workaround: `.with_spec_id(0)` on the spec, and field IDs starting at 1000, one past `last-partition-id`.
+
+## What we covered, and where part 3 goes
+
+During our time together in this post, we created `iceberg_rust.rides` and followed every decision behind it. We named the rule of thumb that makes Iceberg's schema changes safe: names are labels, IDs are identity. We built a schema with IDs, `required` fields, and a row key that Iceberg records but doesn't enforce. We watched lesson 02 check with `HEAD` and create with `POST` under `just wire-log`, saw how little the `createTable` request carries, and followed it into Unity Catalog, which chose the location, wrote the first `metadata.json`, and assigned the field IDs, all without the client touching storage. And we met two gaps worth remembering: the format version, which only reaches the server as a property, and the partition IDs Unity Catalog insists on.
+
+Back in the cabin, every seat has its number, and nobody has boarded yet: `current-snapshot-id` is `null`. In [part 3](/blog/iceberg/iceberg-rust-3-append), we write the first rides, carry these field IDs into Parquet, and commit the table's first snapshot and its first row IDs. To get a head start, run `just rust::lesson 03` in the [playground](https://github.com/open-lakehouse/iceberg-playground/tree/fe5707488337c1ec682e2fdb2ebd1151c742eb90).

@@ -308,7 +308,12 @@ export function checkPost(p: PostInput): Finding[] {
     push("error", "body-empty", "The post has no body yet.");
   }
   masked.split("\n").forEach((line, i) => {
-    if (/\bTODO\b/.test(line)) push("error", "todo", `TODO left in the body: "${line.trim().slice(0, 80)}"`, undefined, i + 1);
+    // TODO: … and TODO(import) are placeholders; prose about a TODO (e.g. "the source's TODO says") is not.
+    if (/\bTODO\s*[(:]/.test(line)) push("error", "todo", `TODO left in the body: "${line.trim().slice(0, 80)}"`, undefined, i + 1);
+    // Drafting placeholders: [TK], [VERIFY: …], [AUTHOR: …] (content to come, a claim to check, the author's call).
+    for (const m of line.matchAll(/\[(TK|VERIFY|AUTHOR)\b[^\]]*\]/g)) {
+      push("error", "placeholder", `Placeholder left in the body: "${m[0].slice(0, 90)}${m[0].length > 90 ? "…" : ""}"`, undefined, i + 1);
+    }
     if (/^#\s+\S/.test(line)) push("warn", "heading-h1", "The layout renders the title as the page's h1; start sections at ##.", undefined, i + 1);
   });
 

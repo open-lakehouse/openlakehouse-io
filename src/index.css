@@ -351,6 +351,15 @@
     content: none;
   }
 
+  /* Code blocks (CodeBlock) opt out of prose sizing with `not-prose`, so they
+     would inherit the 18px body. Size them from the body instead: 0.75em is
+     13.5px beside 18px text (12.75px on mobile), with a tighter leading, close
+     to the unitycatalog.io blog's 13px / 1.65 blocks. */
+  .post-article pre {
+    font-size: 0.75em;
+    line-height: 1.65;
+  }
+
   .post-article img {
     border-radius: var(--radius);
   }

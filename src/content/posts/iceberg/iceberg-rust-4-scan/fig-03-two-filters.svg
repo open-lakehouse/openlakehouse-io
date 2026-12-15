@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1000" viewBox="0 0 2000 1000" role="img" aria-labelledby="p4f3-title p4f3-desc">
+  <title id="p4f3-title">A filter runs twice: once on files, then on rows</title>
+  <desc id="p4f3-desc">Where lesson 04's filters run. During planning, plan_files reads each manifest entry's lower and upper bounds and null and value counts, keyed by field ID, and the InclusiveMetricsEvaluator skips a file only when its stats prove no row can match; a missing stat means the file is planned. The pruned plan, ride_id in [200, 300), keeps 1 of 2 files; the filtered scan, fare_usd &gt; 20 AND city IS NOT NULL, keeps 2 of 2. While reading each planned file, the Arrow reader skips row groups whose Parquet column stats can't match, then applies the task's whole predicate as a row filter on every row it decodes, the only check that sees rows. The filtered scan returns 4 of 10 rows, as Arrow RecordBatches in the order files finish.</desc>
+  <defs>
+    <radialGradient id="p4f3-glow-tl" cx="0" cy="0" r="1000" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#20344b"/>
+      <stop offset="1" stop-color="#0a0f16" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="p4f3-glow-tr" cx="2000" cy="0" r="820" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#211a1c"/>
+      <stop offset="1" stop-color="#0a0f16" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="p4f3-glow-br" cx="2000" cy="1000" r="700" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#121720"/>
+      <stop offset="1" stop-color="#0a0f16" stop-opacity="0"/>
+    </radialGradient>
+    <marker id="p4f3-arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 1 1 L 10 6 L 1 11" fill="none" stroke="#595a62" stroke-width="2"/>
+    </marker>
+    <style>
+      .title { font: 700 34px Inter, "Helvetica Neue", Arial, sans-serif; fill: #ffffff; }
+      .sub { font: 400 22px Inter, "Helvetica Neue", Arial, sans-serif; fill: #a7afbc; }
+      .box-title { font: 700 22px Inter, "Helvetica Neue", Arial, sans-serif; fill: #ffffff; }
+      .note { font: 400 20px Inter, "Helvetica Neue", Arial, sans-serif; fill: #a7afbc; }
+      .mono { font: 400 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #e0e5f3; }
+      .mono-sub { font: 400 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #a7afbc; }
+      .label { font: 400 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #a7abbe; }
+      .card { fill: #0b101c; stroke: #333744; stroke-width: 2; }
+      .box { fill: #020614; stroke: #1c212e; stroke-width: 1.5; }
+      .box-hl { fill: #020614; stroke: #527496; stroke-width: 2; }
+      .wire { fill: none; stroke: #595a62; stroke-width: 2; }
+    </style>
+  </defs>
+
+  <g id="background">
+    <rect width="2000" height="1000" fill="#0a0f16"/>
+    <rect width="2000" height="1000" fill="url(#p4f3-glow-tl)"/>
+    <rect width="2000" height="1000" fill="url(#p4f3-glow-tr)"/>
+    <rect width="2000" height="1000" fill="url(#p4f3-glow-br)"/>
+  </g>
+
+  <!-- Columns shared by both bands: x 93, 697, 1301, each 540 wide; chevrons in the 64 px gaps. -->
+  <g id="planning">
+    <rect class="card" x="56" y="56" width="1888" height="430" rx="24"/>
+    <text class="title" x="93" y="116">Planning: which files to open</text>
+    <text class="sub" x="93" y="154"><tspan class="mono-sub">plan_files()</tspan> · from the manifests, before any data file is read</text>
+
+    <g id="planning-stats">
+      <text class="label" x="93" y="202">reads</text>
+      <rect class="box" x="93" y="222" width="540" height="232" rx="12"/>
+      <text class="box-title" x="117" y="262">manifest entries</text>
+      <text class="mono" x="117" y="302">lower_bounds · upper_bounds</text>
+      <text class="mono" x="117" y="334">null_value_counts</text>
+      <text class="mono" x="117" y="366">value_counts</text>
+      <text class="note" x="117" y="414">per data file, keyed by field ID</text>
+    </g>
+    <g id="planning-check">
+      <text class="label" x="697" y="202">asks</text>
+      <rect class="box" x="697" y="222" width="540" height="232" rx="12"/>
+      <text class="box-title" x="721" y="262">InclusiveMetricsEvaluator</text>
+      <text class="note" x="721" y="302">can't match: skip the file</text>
+      <text class="note" x="721" y="334">might match: plan it</text>
+      <text class="note" x="721" y="366">no stats for the column: plan it</text>
+    </g>
+    <g id="planning-result">
+      <text class="label" x="1301" y="202">returns</text>
+      <rect class="box" x="1301" y="222" width="540" height="232" rx="12"/>
+      <text class="box-title" x="1325" y="262">FileScanTasks</text>
+      <text class="mono" x="1325" y="302">ride_id in [200, 300)</text>
+      <text class="note" x="1325" y="334">1 of 2 files</text>
+      <text class="mono" x="1325" y="374">fare_usd &gt; 20 AND …</text>
+      <text class="note" x="1325" y="406">2 of 2 files</text>
+    </g>
+
+    <path class="wire" d="M 641 338 L 689 338" marker-end="url(#p4f3-arrow)"/>
+    <path class="wire" d="M 1245 338 L 1293 338" marker-end="url(#p4f3-arrow)"/>
+  </g>
+
+  <g id="reading">
+    <rect class="card" x="56" y="518" width="1888" height="426" rx="24"/>
+    <text class="title" x="93" y="578">Reading: which rows to return</text>
+    <text class="sub" x="93" y="616">the Arrow reader, inside each planned file</text>
+
+    <g id="reading-row-groups">
+      <text class="label" x="93" y="664">first</text>
+      <rect class="box" x="93" y="684" width="540" height="228" rx="12"/>
+      <text class="box-title" x="117" y="724">row groups</text>
+      <text class="note" x="117" y="764">Parquet column stats</text>
+      <text class="mono" x="117" y="796">RowGroupMetricsEvaluator</text>
+      <text class="note" x="117" y="844">skips row groups that can't match</text>
+    </g>
+    <g id="reading-row-filter">
+      <text class="label" x="697" y="664">then</text>
+      <rect class="box-hl" x="697" y="684" width="540" height="228" rx="12"/>
+      <text class="box-title" x="721" y="724">row filter</text>
+      <text class="note" x="721" y="764">the task's whole predicate,</text>
+      <text class="note" x="721" y="796">checked on every row as it decodes</text>
+      <text class="note" x="721" y="844">the only check that sees rows</text>
+    </g>
+    <g id="reading-result">
+      <text class="label" x="1301" y="664">returns</text>
+      <rect class="box" x="1301" y="684" width="540" height="228" rx="12"/>
+      <text class="box-title" x="1325" y="724">RecordBatches</text>
+      <text class="mono" x="1325" y="764">fare_usd &gt; 20 AND …</text>
+      <text class="note" x="1325" y="796">4 of 10 rows</text>
+      <text class="note" x="1325" y="844">in the order files finish</text>
+    </g>
+
+    <path class="wire" d="M 641 798 L 689 798" marker-end="url(#p4f3-arrow)"/>
+    <path class="wire" d="M 1245 798 L 1293 798" marker-end="url(#p4f3-arrow)"/>
+  </g>
+</svg>

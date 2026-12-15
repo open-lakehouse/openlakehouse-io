@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1000" viewBox="0 0 2000 1000" role="img" aria-labelledby="p2f03-title p2f03-desc">
+  <title id="p2f03-title">The first metadata.json, by who decided each value</title>
+  <desc id="p2f03-desc">The table's first metadata file, metadata/00000-07becec3-….metadata.json, written by Unity Catalog on createTable, sorted by who decided each value. Sent by iceberg-rust: the six field names and types with required or optional (ride_id long required, rider string required, city string optional, pickup_at timestamptz required, distance_km double optional, fare_usd double optional), the doc "fare including tip", the identifier field ride_id, and the table property format-version 3. Decided by Unity Catalog, through Iceberg Java's newTableMetadata: the location under __unitystorage/tables/e64403c3-…, the table-uuid e127d552-…, field IDs 1 to 6 assigned fresh, last-column-id 6, partition spec 0 with no fields, last-partition-id 999, sort order 0 unsorted, format-version 3 taken from our property, next-row-id 0, and write.parquet.compression-codec zstd. Not there yet: current-snapshot-id null, no snapshots, no refs, an empty snapshot log; part 3 commits the first snapshot.</desc>
+  <defs>
+    <radialGradient id="p2f03-glow-tl" cx="0" cy="0" r="1000" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#20344b"/>
+      <stop offset="1" stop-color="#0a0f16" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="p2f03-glow-tr" cx="2000" cy="0" r="820" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#211a1c"/>
+      <stop offset="1" stop-color="#0a0f16" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="p2f03-glow-br" cx="2000" cy="1000" r="700" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#121720"/>
+      <stop offset="1" stop-color="#0a0f16" stop-opacity="0"/>
+    </radialGradient>
+    <style>
+      .title { font: 700 34px Inter, "Helvetica Neue", Arial, sans-serif; fill: #ffffff; }
+      .sub { font: 400 22px Inter, "Helvetica Neue", Arial, sans-serif; fill: #a7afbc; }
+      .box-title { font: 700 22px Inter, "Helvetica Neue", Arial, sans-serif; fill: #ffffff; }
+      .mono { font: 400 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #e0e5f3; }
+      .mono-sub { font: 400 22px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #a7afbc; }
+      .label { font: 400 20px "JetBrains Mono", ui-monospace, Menlo, monospace; fill: #a7abbe; }
+      .card { fill: #0b101c; stroke: #333744; stroke-width: 2; }
+      .box { fill: #020614; stroke: #1c212e; stroke-width: 1.5; }
+      .box-hl { fill: #020614; stroke: #527496; stroke-width: 2; }
+      .ghost { fill: none; stroke: #595a62; stroke-width: 1.5; stroke-dasharray: 6 5; }
+    </style>
+  </defs>
+
+  <g id="background">
+    <rect width="2000" height="1000" fill="#0a0f16"/>
+    <rect width="2000" height="1000" fill="url(#p2f03-glow-tl)"/>
+    <rect width="2000" height="1000" fill="url(#p2f03-glow-tr)"/>
+    <rect width="2000" height="1000" fill="url(#p2f03-glow-br)"/>
+  </g>
+
+  <g id="metadata-file">
+    <rect class="card" x="56" y="56" width="1888" height="888" rx="24"/>
+    <text class="title" x="93" y="120">The first metadata.json</text>
+    <text class="sub" x="93" y="160">written by Unity Catalog on createTable · <tspan class="mono-sub">metadata/00000-07becec3-….metadata.json</tspan></text>
+
+    <g id="sent-by-client">
+      <rect class="box" x="93" y="206" width="540" height="606" rx="12"/>
+      <text class="box-title" x="117" y="254">sent by iceberg-rust</text>
+      <text class="mono" x="117" y="304">ride_id · long · required</text>
+      <text class="mono" x="117" y="350">rider · string · required</text>
+      <text class="mono" x="117" y="396">city · string · optional</text>
+      <text class="mono" x="117" y="442">pickup_at · timestamptz · required</text>
+      <text class="mono" x="117" y="488">distance_km · double · optional</text>
+      <text class="mono" x="117" y="534">fare_usd · double · optional</text>
+      <text class="mono" x="117" y="580">doc: fare including tip</text>
+      <text class="mono" x="117" y="626">identifier field: ride_id</text>
+      <text class="mono" x="117" y="672">property format-version: 3</text>
+      <text class="label" x="117" y="776">the schema lesson 02 built</text>
+    </g>
+
+    <g id="decided-by-catalog">
+      <rect class="box-hl" x="673" y="206" width="760" height="606" rx="12"/>
+      <text class="box-title" x="697" y="254">decided by Unity Catalog</text>
+      <text class="mono" x="697" y="304">location: …/__unitystorage/tables/e64403c3-…</text>
+      <text class="mono" x="697" y="350">table-uuid: e127d552-…</text>
+      <text class="mono" x="697" y="396">field IDs 1 to 6, assigned fresh</text>
+      <text class="mono" x="697" y="442">last-column-id: 6</text>
+      <text class="mono" x="697" y="488">partition spec 0: no fields</text>
+      <text class="mono" x="697" y="534">last-partition-id: 999</text>
+      <text class="mono" x="697" y="580">sort order 0: unsorted</text>
+      <text class="mono" x="697" y="626">format-version: 3, from our property</text>
+      <text class="mono" x="697" y="672">next-row-id: 0</text>
+      <text class="mono" x="697" y="718">write.parquet.compression-codec: zstd</text>
+      <text class="label" x="697" y="776">via Iceberg Java's newTableMetadata</text>
+    </g>
+
+    <g id="not-yet">
+      <rect class="ghost" x="1473" y="206" width="434" height="606" rx="12"/>
+      <text class="box-title" x="1497" y="254">not there yet</text>
+      <text class="label" x="1497" y="304">current-snapshot-id: null</text>
+      <text class="label" x="1497" y="350">snapshots: []</text>
+      <text class="label" x="1497" y="396">refs: {}</text>
+      <text class="label" x="1497" y="442">snapshot-log: []</text>
+      <text class="label" x="1497" y="740">part 3 commits</text>
+      <text class="label" x="1497" y="776">the first snapshot</text>
+    </g>
+
+    <text class="mono" x="1000" y="860" text-anchor="middle">iceberg-rust sends a schema and asks for v3 · Unity Catalog decides the rest</text>
+  </g>
+</svg>

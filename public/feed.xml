@@ -6,7 +6,110 @@
     <description>Release notes, tutorials, and deep dives on Delta Lake, Apache Iceberg, Unity Catalog, MLflow, and Apache Spark.</description>
     <language>en</language>
     <atom:link href="https://openlakehouse.io/feed.xml" rel="self" type="application/rss+xml" />
-    <lastBuildDate>Thu, 03 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <lastBuildDate>Sun, 13 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <item>
+      <title>Querying Iceberg with SQL from Rust</title>
+      <link>https://openlakehouse.io/blog/iceberg/iceberg-rust-6-sql</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/iceberg/iceberg-rust-6-sql</guid>
+      <pubDate>Sun, 13 Dec 2026 00:00:00 GMT</pubDate>
+      <description>SQL through Apache DataFusion doesn&apos;t open a new path to an Iceberg table: iceberg-datafusion turns each query into iceberg-rust&apos;s own scan planning and each INSERT INTO into the same fast_append commit, so DataFusion plans the query and iceberg-rust still plans the files.</description>
+      <dc:creator>Scott Haines</dc:creator>
+      <category>Iceberg</category>
+      <category>apache-iceberg</category>
+      <category>rust</category>
+      <category>iceberg-rust</category>
+      <category>apache-datafusion</category>
+      <category>unity-catalog</category>
+      <category>sql</category>
+    </item>
+    <item>
+      <title>Time Travel with Iceberg Rust</title>
+      <link>https://openlakehouse.io/blog/iceberg/iceberg-rust-5-time-travel</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/iceberg/iceberg-rust-5-time-travel</guid>
+      <pubDate>Sat, 12 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Every Iceberg snapshot is a complete table, so time travel in iceberg-rust just picks an older one: a single loadTable brings the whole snapshot history, and reading the past touches only the files that snapshot lists.</description>
+      <dc:creator>Scott Haines</dc:creator>
+      <category>Iceberg</category>
+      <category>apache-iceberg</category>
+      <category>rust</category>
+      <category>iceberg-rust</category>
+      <category>unity-catalog</category>
+      <category>time-travel</category>
+      <category>snapshots</category>
+    </item>
+    <item>
+      <title>Assembling the VARIANT Workbench</title>
+      <link>https://geiralstad.substack.com/p/assembling-the-variant-workbench</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/assembling-the-variant-workbench</guid>
+      <pubDate>Sat, 12 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Part 2 of a series on VARIANT in Spark 4.3: one toolchain (uv, Spark Connect, strict typing) and one notebook contract that run the same code locally and on Databricks, then JSON and XML into VARIANT with an unknown schema. Originally published by Geir Alstad: https://geiralstad.substack.com/p/assembling-the-variant-workbench</description>
+      <dc:creator>Geir Alstad</dc:creator>
+      <category>Apache Spark</category>
+      <category>spark</category>
+      <category>variant</category>
+      <category>spark-connect</category>
+      <category>databricks</category>
+      <category>uv</category>
+      <category>semi-structured-data</category>
+    </item>
+    <item>
+      <title>Scanning an Iceberg Table from Rust</title>
+      <link>https://openlakehouse.io/blog/iceberg/iceberg-rust-4-scan</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/iceberg/iceberg-rust-4-scan</guid>
+      <pubDate>Fri, 11 Dec 2026 00:00:00 GMT</pubDate>
+      <description>An iceberg-rust scan decides which files to read before it opens any of them: the manifests list every data file with per-column bounds and null counts keyed by field ID, so planning runs on metadata alone, and only the files that might match are read.</description>
+      <dc:creator>Scott Haines</dc:creator>
+      <category>Iceberg</category>
+      <category>apache-iceberg</category>
+      <category>rust</category>
+      <category>iceberg-rust</category>
+      <category>unity-catalog</category>
+      <category>scan-planning</category>
+    </item>
+    <item>
+      <title>Writing to an Iceberg Table from Rust</title>
+      <link>https://openlakehouse.io/blog/iceberg/iceberg-rust-3-append</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/iceberg/iceberg-rust-3-append</guid>
+      <pubDate>Thu, 10 Dec 2026 00:00:00 GMT</pubDate>
+      <description>An iceberg-rust append writes invisible files first, then asks Unity Catalog to swap one pointer on the condition that nobody moved it, and every byte goes out under a short-lived credential scoped to that one table.</description>
+      <dc:creator>Scott Haines</dc:creator>
+      <category>Iceberg</category>
+      <category>apache-iceberg</category>
+      <category>rust</category>
+      <category>iceberg-rust</category>
+      <category>unity-catalog</category>
+      <category>iceberg-rest-catalog</category>
+      <category>vended-credentials</category>
+    </item>
+    <item>
+      <title>Creating an Iceberg Table from Rust</title>
+      <link>https://openlakehouse.io/blog/iceberg/iceberg-rust-2-create-table</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/iceberg/iceberg-rust-2-create-table</guid>
+      <pubDate>Wed, 09 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Creating an Iceberg table from iceberg-rust sends Unity Catalog a schema and little else: the catalog decides where the table lives, writes its first metadata.json, and owns its field IDs, the numbers that, unlike names and positions, are each column&apos;s identity.</description>
+      <dc:creator>Scott Haines</dc:creator>
+      <category>Iceberg</category>
+      <category>apache-iceberg</category>
+      <category>rust</category>
+      <category>iceberg-rust</category>
+      <category>unity-catalog</category>
+      <category>iceberg-rest-catalog</category>
+      <category>schema-evolution</category>
+    </item>
+    <item>
+      <title>Connecting Iceberg Rust to Unity Catalog</title>
+      <link>https://openlakehouse.io/blog/iceberg/iceberg-rust-1-connect</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/iceberg/iceberg-rust-1-connect</guid>
+      <pubDate>Tue, 08 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Connecting iceberg-rust to Unity Catalog takes a handful of properties, and each one shows how the Iceberg REST protocol splits the work: the catalog tracks which tables exist and where their metadata is, and object storage holds every byte.</description>
+      <dc:creator>Scott Haines</dc:creator>
+      <category>Iceberg</category>
+      <category>apache-iceberg</category>
+      <category>rust</category>
+      <category>iceberg-rust</category>
+      <category>unity-catalog</category>
+      <category>iceberg-rest-catalog</category>
+    </item>
     <item>
       <title>Embeddings Get a Real Vector Type in the Open Lakehouse</title>
       <link>https://openlakehouse.io/blog/iceberg/embeddings-vector-type</link>

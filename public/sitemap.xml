@@ -157,6 +157,42 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://openlakehouse.io/blog/iceberg/iceberg-rust-6-sql</loc>
+    <lastmod>2026-12-13</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/blog/iceberg/iceberg-rust-5-time-travel</loc>
+    <lastmod>2026-12-12</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/blog/iceberg/iceberg-rust-4-scan</loc>
+    <lastmod>2026-12-11</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/blog/iceberg/iceberg-rust-3-append</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/blog/iceberg/iceberg-rust-2-create-table</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/blog/iceberg/iceberg-rust-1-connect</loc>
+    <lastmod>2026-12-08</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://openlakehouse.io/blog/iceberg/embeddings-vector-type</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>monthly</changefreq>
@@ -225,6 +261,11 @@
     <priority>0.5</priority>
   </url>
   <url>
+    <loc>https://openlakehouse.io/tags/apache-datafusion</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://openlakehouse.io/tags/apache-iceberg</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
@@ -271,6 +312,11 @@
   </url>
   <url>
     <loc>https://openlakehouse.io/tags/data-engineering</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/tags/databricks</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url>
@@ -346,6 +392,16 @@
   </url>
   <url>
     <loc>https://openlakehouse.io/tags/iceberg</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/tags/iceberg-rest-catalog</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/tags/iceberg-rust</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url>
@@ -495,12 +551,27 @@
     <priority>0.5</priority>
   </url>
   <url>
+    <loc>https://openlakehouse.io/tags/scan-planning</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/tags/schema-evolution</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://openlakehouse.io/tags/semantic-layer</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
     <loc>https://openlakehouse.io/tags/semi-structured-data</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/tags/snapshots</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url>
@@ -526,6 +597,11 @@
   </url>
   <url>
     <loc>https://openlakehouse.io/tags/spec</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/tags/sql</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url>
@@ -590,6 +666,11 @@
     <priority>0.5</priority>
   </url>
   <url>
+    <loc>https://openlakehouse.io/tags/uv</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://openlakehouse.io/tags/v4</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
@@ -601,6 +682,11 @@
   </url>
   <url>
     <loc>https://openlakehouse.io/tags/vectors</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/tags/vended-credentials</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url>

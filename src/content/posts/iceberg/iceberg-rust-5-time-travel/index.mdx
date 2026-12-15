@@ -1,0 +1,378 @@
+---
+title: "Time Travel with Iceberg Rust"
+subtitle: "Getting Started with Iceberg Rust, part 5 of 6"
+date: 2026-12-12
+authors: [scott-haines]
+excerpt: "Every Iceberg snapshot is a complete table, so time travel in iceberg-rust just picks an older one: a single loadTable brings the whole snapshot history, and reading the past touches only the files that snapshot lists."
+tags: [apache-iceberg, rust, iceberg-rust, unity-catalog, time-travel, snapshots]
+include: [blog]
+kind: post
+status: published
+series: iceberg-rust
+seriesPart: 5
+---
+
+import fig01SnapshotTree from "./fig-01-snapshot-tree.gif";
+import fig02TimeTravelReads from "./fig-02-time-travel-reads.gif";
+
+Every plane carries a logbook. Each flight goes in: the date, where it took off, and where it landed. Back in [part 1](/blog/iceberg/iceberg-rust-1-connect), our pilot had one job, getting this flight to its destination, no matter how many prior flights a pilot has made across countless days and countless planes. Those earlier flights don't disappear when the next one takes off. They're in the plane's logbook, and long afterward, it can still tell us which flights the plane made, and when.
+
+An Apache Iceberg table keeps the same kind of logbook. Each trip can be thought of as a snapshot within Iceberg: every commit is a new flight, the table's metadata logs it as a snapshot, and each snapshot names the one before it. As long as an entry stays in the log, we can read the table exactly as it was when that snapshot was current. That's time travel.
+
+Our table's logbook already has two entries. In [part 3](/blog/iceberg/iceberg-rust-3-append), lesson 03 ran twice and committed two snapshots to `iceberg_rust.rides` in Unity Catalog (UC), and in [part 4](/blog/iceberg/iceberg-rust-4-scan), we scanned the newest one and watched planning skip a file without opening it. This time, we go back to the first one.
+
+With [Apache Iceberg Rust](https://github.com/apache/iceberg-rust), that's mostly simple, but three things catch people out. The list of snapshots comes back in no particular order. The scan builder takes a snapshot ID, not a time, so "as of an hour ago" is a lookup we do ourselves. And it isn't obvious what reading the past actually reads, or how long the past stays readable. By the end of this post, each of those will make sense.
+
+As before, asides that start with *New to Rust?* or *New to Iceberg?* fill in background that half of our readers already have. Skip whichever you don't need.
+
+## Run lesson 05 on our two snapshots
+
+Lesson 05 needs at least two snapshots to be interesting, and part 3 left us exactly two. With the stack up (`just up`), we run it:
+
+```sh
+just rust::lesson 05
+```
+
+```text
+2 snapshot(s), current = Some(905325026931772312)
+  seq  1  id 7431236314247553165  parent -                    append   total-records=5   row-ids=0..5
+  seq  2  id 905325026931772312   parent 7431236314247553165  append   total-records=10  row-ids=5..10
+
+inspect().snapshots():
++--------------------------+---------------------+---------------------+-----------+
+| committed_at             | snapshot_id         | parent_id           | operation |
++--------------------------+---------------------+---------------------+-----------+
+| 2026-12-12T00:20:07.018Z | 7431236314247553165 |                     | append    |
+| 2026-12-12T00:20:07.785Z | 905325026931772312  | 7431236314247553165 | append    |
++--------------------------+---------------------+---------------------+-----------+
+
+rows as of snapshot 7431236314247553165 (first): 5
+rows as of current snapshot      : 10
+```
+
+That's three reads from one table handle. The first block is the snapshot list, straight from the table's metadata: two appends, the second one current. The second block is the same list as an Iceberg *metadata table*, the kind Apache Spark shows as `rides.snapshots`. The third is time travel: five rows as of the first snapshot, and ten now. Nothing changed in the table between those two counts. We asked two different questions of the same table, and each snapshot answered for the moment it was committed.
+
+*New to Rust?* `current = Some(…)` is how `{:?}` prints an `Option<i64>`. A table with no snapshots yet would print `None`.
+
+## The snapshot list arrives with the table
+
+So where did that list come from? Here's the first section of lesson 05 ([`05_time_travel.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/05_time_travel.rs#L30-L55)):
+
+```rust
+    // ---- 1. Snapshots straight from the metadata ------------------------------
+    let mut snapshots: Vec<_> = md.snapshots().collect();
+    snapshots.sort_by_key(|s| s.sequence_number());
+    println!(
+        "{} snapshot(s), current = {:?}",
+        snapshots.len(),
+        md.current_snapshot_id()
+    );
+    for s in &snapshots {
+        // v3 row lineage: the block of row IDs each snapshot assigned.
+        let row_ids = match (s.first_row_id(), s.added_rows_count()) {
+            (Some(first), Some(added)) => format!("{first}..{}", first.saturating_add(added)),
+            _ => "-".into(),
+        };
+        println!(
+            "  seq {:>2}  id {:<20} parent {:<20} {:<8} total-records={:<3} row-ids={row_ids}",
+            s.sequence_number(),
+            s.snapshot_id(),
+            s.parent_snapshot_id().map_or("-".into(), |p| p.to_string()),
+            s.summary().operation.as_str(),
+            s.summary()
+                .additional_properties
+                .get("total-records")
+                .map_or("?", String::as_str),
+        );
+    }
+```
+
+`md` is the table's metadata, and `md.snapshots()` hands back every snapshot in it, which raises the question of when iceberg-rust fetched them all. The answer is the `load_table` call at the top of the lesson. UC's `loadTable` response carries the table's whole metadata, snapshots, refs, and both logs included, and iceberg-rust builds the `Table` straight from it ([`catalog.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/catalog/rest/src/catalog.rs#L1258-L1262)). Run the lesson under [`just wire-log`](/blog/iceberg/iceberg-rust-1-connect#watch-the-requests-with-just-wire-log), and its `[rest]` lines show the whole lesson sending exactly two REST requests:
+
+```text
+[rest] GET    200 /v1/config?warehouse=unity
+[rest] GET    200 /v1/catalogs/unity/namespaces/iceberg_rust/tables/rides  vended credentials, expire 01:20:17
+```
+
+Nor did it read a single `metadata.json` from object storage. No `[s3]` line names one. One request brought the whole history along.
+
+Each line of the list is one snapshot. The *sequence number* orders the commits, the *snapshot ID* names them, and the *parent* points back at the snapshot each one was built on, so snapshot 2's parent is snapshot 1, and snapshot 1 has none. `total-records` counts the whole table as of that snapshot, not the rows its commit added: the second append added five rows, and its snapshot says ten. `row-ids` is new with format v3: each commit claims a block of row IDs for the rows it adds, `0..5` for the first append (a half-open range, IDs 0 through 4) and `5..10` for the second, read from each snapshot's `first_row_id()` and `added_rows_count()`. How each commit produced its snapshot, row IDs included, is [part 3](/blog/iceberg/iceberg-rust-3-append#in-phase-two-the-commit-asks-unity-catalog-to-swap-one-pointer)'s story, and so is [row lineage](/blog/iceberg/iceberg-rust-3-append#with-row-lineage-each-commit-claims-a-block-of-row-ids) itself.
+
+*New to Iceberg?* Snapshot IDs are random 64-bit numbers (iceberg-rust derives each one from a v4 UUID, in [`snapshot.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/transaction/snapshot.rs#L215-L235)), so they don't sort into commit order. Sequence numbers do: the [table spec](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md#L736-L752) defines one as "a monotonically increasing long that tracks the order of changes to a table."
+
+That's why the lesson sorts before it prints, with `sort_by_key(|s| s.sequence_number())`. It isn't decoration, and we'll see what happens without it shortly.
+
+## The logbook lives in metadata.json
+
+Unity Catalog writes a new `metadata.json` for every commit ([part 1](/blog/iceberg/iceberg-rust-1-connect#the-catalog-knows-storage-holds) drew who writes what), and the current one is where our logbook lives. Here's `00002-….metadata.json`, copied out of RustFS with the stack's `aws` container:
+
+```sh
+docker compose run --rm --no-deps --entrypoint sh rustfs-init -c 'AWS_ACCESS_KEY_ID="$RUSTFS_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$RUSTFS_SECRET_KEY" AWS_DEFAULT_REGION="$S3_REGION" aws --endpoint-url "$RUSTFS_ENDPOINT" s3 cp s3://uc-warehouse/__unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/metadata/00002-e27886c1-b232-45f6-9c8f-14b30a4a4cd0.metadata.json -' | jq '{"format-version", "next-row-id", "current-snapshot-id", refs, "last-sequence-number", snapshots: [.snapshots[] | {"sequence-number", "snapshot-id", "parent-snapshot-id", "timestamp-ms", "first-row-id", "added-rows", "manifest-list", summary}], "snapshot-log", "metadata-log"}'
+```
+
+```json
+{
+  "format-version": 3,
+  "next-row-id": 10,
+  "current-snapshot-id": 905325026931772312,
+  "refs": {
+    "main": {
+      "snapshot-id": 905325026931772312,
+      "type": "branch"
+    }
+  },
+  "last-sequence-number": 2,
+  "snapshots": [
+    …
+  ],
+  "snapshot-log": [
+    {
+      "timestamp-ms": 1797034807018,
+      "snapshot-id": 7431236314247553165
+    },
+    {
+      "timestamp-ms": 1797034807785,
+      "snapshot-id": 905325026931772312
+    }
+  ],
+  "metadata-log": [
+    {
+      "timestamp-ms": 1797034803055,
+      "metadata-file": "s3://uc-warehouse/__unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/metadata/00000-07becec3-2d43-4ad8-93da-c731cf5c6bf2.metadata.json"
+    },
+    {
+      "timestamp-ms": 1797034807054,
+      "metadata-file": "s3://uc-warehouse/__unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7/metadata/00001-266520c1-7884-4a13-8fa8-f6814ac6c69c.metadata.json"
+    }
+  ]
+}
+```
+
+We've elided the two snapshot objects. Their fields match lesson 05's list, plus each one's `manifest-list`. The first two lines are v3's: the format version, and `next-row-id`, where the next commit's block of row IDs will start. Four things here make up the logbook:
+
+- `refs` holds named references to snapshots. `main` is a branch that points at the current snapshot, and the spec requires `current-snapshot-id` to match it.
+- `last-sequence-number` is the highest sequence number assigned so far.
+- `snapshot-log` records each change to the current snapshot, with its time: in the spec's words, it "encodes changes to the current snapshot for the table" ([spec](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md#L946-L949)).
+- `metadata-log` lists the metadata files before this one: `00000` from the create and `00001` from the first append. UC keeps all of them.
+
+Put the snapshots, their manifest lists, and the files together, and the logbook becomes a tree. Here it is, built one commit at a time:
+
+<Figure src={fig01SnapshotTree} alt={"An animation of the rides table's metadata tree growing one commit at a time: each append adds a data file, a manifest, a manifest list, and a snapshot with its block of row IDs (0..5, then 5..10), Unity Catalog writes a new metadata.json, and main moves to the newest snapshot. Snapshot 2's manifest list reuses snapshot 1's manifest, so it covers both files while snapshot 1 still covers only the first."} />
+
+*Each commit leaves a complete snapshot behind, and the old one is never touched.*
+
+Look at snapshot 2's manifest list: it points at its own new manifest and at snapshot 1's, unchanged. The [spec](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md#L74-L80) says a snapshot "represents the state of a table at some time and is used to access the complete set of data files in the table," and that manifests are "reused across snapshots." That gives us this post's rule of thumb: **every snapshot is a complete table**. Snapshot 1 isn't a diff that snapshot 2 applies at read time. It's a whole table, frozen, that happens to share a manifest with its child. So reading the past doesn't replay or undo anything. It just starts from an older manifest list.
+
+## Reading an old snapshot reads only its files
+
+Here's the time travel itself, from the third section of lesson 05 ([`05_time_travel.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/05_time_travel.rs#L87-L103)):
+
+```rust
+    let then = table
+        .scan()
+        .snapshot_id(first.snapshot_id())
+        .select(["ride_id"])
+        .build()?
+        .to_arrow()
+        .await?
+        .try_collect()
+        .await?;
+    let now = table
+        .scan()
+        .select(["ride_id"])
+        .build()?
+        .to_arrow()
+        .await?
+        .try_collect()
+        .await?;
+```
+
+The two scans differ by one line, `.snapshot_id(first.snapshot_id())`. That ID lands in the scan builder's `build()` ([`scan/mod.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/scan/mod.rs#L269-L301)):
+
+```rust
+    pub fn build(self) -> Result<TableScan> {
+        let snapshot = match self.snapshot_id {
+            Some(snapshot_id) => self
+                .table
+                .metadata()
+                .snapshot_by_id(snapshot_id)
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::DataInvalid,
+                        format!("Snapshot with id {snapshot_id} not found"),
+                    )
+                })?
+                .clone(),
+            // ...
+        };
+
+        let schema = snapshot.schema(self.table.metadata())?;
+```
+
+`build()` looks the ID up in the metadata the `Table` already holds, so an ID that isn't there fails right here, with "Snapshot with id … not found," before any file is touched. Then it takes that snapshot's schema (we'll come back to that), and planning starts from that snapshot's manifest list ([`scan/context.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/scan/context.rs#L180-L185)). [Part 4](/blog/iceberg/iceberg-rust-4-scan#a-scan-is-planned-from-metadata-alone) followed the rest of that path for the current snapshot.
+
+Is the old read really that contained? Here are the lesson's `[s3]` lines from `just wire-log`, every request it made to RustFS, in order (`…` is the table's location, `/uc-warehouse/__unitystorage/tables/e64403c3-0afc-4c55-918a-6ba1f9e67eb7`):
+
+```text
+[s3]   GET    200 …/metadata/snap-7431236314247553165-0-01a2679f-0ed5-71c8-8731-af86347dbc12.avro  1,728 B down
+[s3]   GET    200 …/metadata/01a2679f-0ed5-71c8-8731-af86347dbc12-m0.avro  3,982 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-0e6b-7720-b5ea-3331dff0f34d-00000.parquet  bytes=0-2755, 2,756 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-0e6b-7720-b5ea-3331dff0f34d-00000.parquet  bytes=4-80, 77 B down
+[s3]   GET    200 …/metadata/snap-905325026931772312-0-01a2679f-1179-751b-aa6b-1bcbfc784660.avro  1,900 B down
+[s3]   GET    200 …/metadata/01a2679f-1179-751b-aa6b-1bcbfc784660-m0.avro  3,981 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-0e6b-7720-b5ea-3331dff0f34d-00000.parquet  bytes=0-2755, 2,756 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-0e6b-7720-b5ea-3331dff0f34d-00000.parquet  bytes=4-80, 77 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-110e-77a5-b8a4-d53df9733a52-00000.parquet  bytes=0-2755, 2,756 B down
+[s3]   GET    206 …/data/lesson03-01a2679f-110e-77a5-b8a4-d53df9733a52-00000.parquet  bytes=4-80, 77 B down
+```
+
+The first four lines are the time-travel scan: snapshot 1's manifest list, its one manifest, and file 1. File 1 is fetched twice, first for its footer and then for the `ride_id` column. iceberg-rust prefetches the last 512 KiB of a Parquet file to read the footer ([`reader/mod.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/arrow/reader/mod.rs#L33-L35)), which for our 2,756-byte file is the whole file, and then it fetches the 77-byte column chunk the projection asked for. Nothing of snapshot 2 shows up. The current scan, below it, reads snapshot 2's manifest list, then only the *new* manifest, since the table's object cache already held snapshot 1's (part 4 covers that cache), and then both files.
+
+<Figure src={fig02TimeTravelReads} alt={"An animation of lesson 05's time-travel read on the local stack: iceberg-rust loads the table from Unity Catalog once, and the response already holds every snapshot. Then it reads snapshot 1's manifest list, its manifest, and its one data file straight from object storage, without asking the catalog again."} />
+
+*The catalog hands over the logbook once. Reading the past is a storage read.*
+
+Notice what's missing: the catalog. Neither scan sent a single request to Unity Catalog. It answered once, in `loadTable`, and every read of the past after that is a storage read. Part 1's rule of thumb holds for old snapshots too: the catalog knows, storage holds.
+
+What if we know the *time* we want, not the snapshot ID? iceberg-rust 0.11's scan builder has no "as of" setting. Its only time-travel option is `snapshot_id` ([`scan/mod.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/scan/mod.rs#L209-L213)). The [spec](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md#L1780-L1785) says point-in-time reads "should use 'snapshot-log' metadata to lookup the table state at the given point in time," and iceberg-rust exposes that log as `md.history()`: entries with a `snapshot_id` and a `timestamp_ms`, in commit order. We find the last entry at or before the time we want, and pass its ID to `snapshot_id`.
+
+## A Table handle is its own snapshot
+
+The lesson's doc comment makes a promise worth unpacking: "Readers pin one snapshot for the whole scan, which gives snapshot isolation for free" ([`05_time_travel.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/05_time_travel.rs#L5-L8)). In iceberg-rust, the pin is the `Table` value itself. A `Table` holds the `Arc<TableMetadata>` that `load_table` built, plus its own object cache, and nothing in it ever refreshes ([`table.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/table.rs#L201-L210)). Every scan we build from it plans against that metadata, so lesson 05's three reads agreed on what "current" meant, and would have even if another writer had committed halfway through.
+
+That's the spec's contract, almost word for word: "Readers use the snapshot that was current when they load the table metadata and are not affected by changes until they refresh and pick up a new metadata location" ([spec](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md#L82-L84)). To see newer commits, we load the table again. The flip side matters for long-running programs: a `Table` handle held for an hour reads an hour-old table, and as [part 3](/blog/iceberg/iceberg-rust-3-append#the-credentials-every-byte-was-written-with) shows, its vended credentials don't outlive that hour either.
+
+## Metadata tables come back in hash-map order
+
+The second section of lesson 05 reads the same snapshots as a metadata table ([`05_time_travel.rs`](https://github.com/open-lakehouse/iceberg-playground/blob/fe5707488337c1ec682e2fdb2ebd1151c742eb90/rust/examples/05_time_travel.rs#L58-L64)):
+
+```rust
+    let snapshots_table: Vec<RecordBatch> = table
+        .inspect()
+        .snapshots()
+        .scan()
+        .await?
+        .try_collect()
+        .await?;
+```
+
+iceberg-rust 0.11 offers three of these through `inspect()`: `snapshots`, `history`, and `manifests` ([`metadata_table.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/inspect/metadata_table.rs#L30-L39)). The first two are built from the metadata the `Table` already holds, which is why `just wire-log` printed no `[s3]` line before the lesson's `snapshots` table, and `manifests` reads the current snapshot's manifest list.
+
+With two snapshots, the metadata table happened to list them in commit order. Here's lesson 05 again later in the series, after [part 6](/blog/iceberg/iceberg-rust-6-sql#insert-into-commits-the-way-lesson-03-did)'s lesson 06 ran twice and each run's one-row `INSERT INTO` added a snapshot, claiming one row ID each time:
+
+```text
+4 snapshot(s), current = Some(467592153187050801)
+  seq  1  id 7431236314247553165  parent -                    append   total-records=5   row-ids=0..5
+  seq  2  id 905325026931772312   parent 7431236314247553165  append   total-records=10  row-ids=5..10
+  seq  3  id 317234582405594555   parent 905325026931772312   append   total-records=11  row-ids=10..11
+  seq  4  id 467592153187050801   parent 317234582405594555   append   total-records=12  row-ids=11..12
+
+inspect().snapshots():
++--------------------------+---------------------+---------------------+-----------+
+| committed_at             | snapshot_id         | parent_id           | operation |
++--------------------------+---------------------+---------------------+-----------+
+| 2026-12-12T00:20:07.785Z | 905325026931772312  | 7431236314247553165 | append    |
+| 2026-12-12T00:20:07.018Z | 7431236314247553165 |                     | append    |
+| 2026-12-12T00:20:20.371Z | 467592153187050801  | 317234582405594555  | append    |
+| 2026-12-12T00:20:19.060Z | 317234582405594555  | 905325026931772312  | append    |
++--------------------------+---------------------+---------------------+-----------+
+
+rows as of snapshot 7431236314247553165 (first): 5
+rows as of current snapshot      : 12
+```
+
+The sorted list is in order. The metadata table isn't: snapshot 2, then 1, then 4, then 3. Here's why, in `TableMetadata` ([`table_metadata.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/spec/table_metadata.rs#L300-L304)):
+
+```rust
+    /// Returns all snapshots
+    #[inline]
+    pub fn snapshots(&self) -> impl ExactSizeIterator<Item = &SnapshotRef> {
+        self.snapshots.values()
+    }
+```
+
+The snapshots live in a `HashMap<i64, SnapshotRef>` ([`table_metadata.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/spec/table_metadata.rs#L102-L106)), and `values()` follows the map, not commit order. Rust's default hasher is seeded randomly in each process, so the order can change from one run to the next. The snapshots table loops over exactly that iterator and never sorts ([`snapshots.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/inspect/snapshots.rs#L111-L122)):
+
+```rust
+        for snapshot in self.table.metadata().snapshots() {
+            committed_at.append_value(snapshot.timestamp_ms() * 1000);
+            snapshot_id.append_value(snapshot.snapshot_id());
+            parent_id.append_option(snapshot.parent_snapshot_id());
+            manifest_list.append_value(snapshot.manifest_list());
+            operation.append_value(snapshot.summary().operation.as_str());
+            for (key, value) in &snapshot.summary().additional_properties {
+                summary.keys().append_value(key);
+                summary.values().append_value(value);
+            }
+            summary.append(true)?;
+        }
+```
+
+So we sort it ourselves: by sequence number, as lesson 05 does, or by `committed_at` once it's an Arrow batch. Or we reach for the `history` table, which walks `snapshot-log` and comes out in commit order ([`history.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/inspect/history.rs#L100-L109)). The lesson doesn't call that one, so it comes from the source rather than a run.
+
+## Snapshots last until something expires them
+
+How far back can we travel? As far as the log goes. The spec's [retention policy](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md#L903-L917) is what removes snapshots from a table's metadata, "to allow removed or replaced data files to be physically deleted," and iceberg-rust 0.11 implements it as a transaction action, `expire_snapshots()` ([`transaction/mod.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/transaction/mod.rs#L170-L172)). Its doc comment draws the line ([`expire_snapshots.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/transaction/expire_snapshots.rs#L31-L35)):
+
+```rust
+/// A transaction action that removes snapshots from table metadata.
+///
+/// This only rewrites metadata; the now-unreferenced data and metadata files are left untouched.
+/// Physical file cleanup is the responsibility of a higher-level maintenance operation built on
+/// top of this action.
+```
+
+By default, it expires snapshots older than five days (`history.expire.max-snapshot-age-ms`), keeps at least one (`history.expire.min-snapshots-to-keep`), and never expires the snapshot `main` points at ([`table_properties.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/spec/table_properties.rs#L468-L474)). It commits a `remove-snapshots` update with the same two requirements an append sends, so a concurrent writer can't slip in underneath it.
+
+On the server side, Unity Catalog 0.8 applies every table update through Iceberg Java's own `applyTo`, refusing only view updates ([`IcebergRestCatalogService.java`](https://github.com/unitycatalog/unitycatalog/blob/9b024ca1ec65aaedbc49d3d6df4db7e57d1c00d7/server/src/main/java/io/unitycatalog/server/service/IcebergRestCatalogService.java#L794-L805)), so nothing in its commit path singles out an expiry. To check, we ran `expire_snapshots` once on a scratch table, never on `rides`, from a short program that isn't in the playground: create the table as v3, like `rides`, append twice, then expire the first snapshot. Through `just wire-log`'s proxies, the expiry was one line: the usual two requirements, one update, and UC's 200:
+
+```text
+[rest] POST   200 /v1/catalogs/unity/namespaces/iceberg_rust/tables/expire_demo  requires assert-table-uuid, assert-ref-snapshot-id; updates remove-snapshots; vended credentials, expire 01:20:27
+```
+
+Its body names the snapshot to remove:
+
+```json
+  "updates": [
+    {
+      "action": "remove-snapshots",
+      "snapshot-ids": [
+        8597454647653748496
+      ]
+    }
+  ]
+```
+
+Afterward the table kept one snapshot, whose `parent-snapshot-id` still names the expired one, and its current snapshot still read both rows, because the first append's manifest was carried forward. Neither side deletes the expired snapshot's files, though: the scratch table's expired manifest list was still in storage. iceberg-rust leaves them for a separate cleanup, and UC deletes only old `metadata.json` files, and only when the table sets `write.metadata.delete-after-commit.enabled` ([`MetadataService.java`](https://github.com/unitycatalog/unitycatalog/blob/9b024ca1ec65aaedbc49d3d6df4db7e57d1c00d7/server/src/main/java/io/unitycatalog/server/service/iceberg/MetadataService.java#L109-L125)). The playground never expires anything, so our two snapshots stay readable for as long as the stack keeps its data.
+
+A common practice is to retain at least 14 days of table history, but you should never keep more than you need.
+
+## Old snapshots read with their own schema
+
+One line of `build()` deserves a closer look: `let schema = snapshot.schema(...)`. Here's that method ([`snapshot.rs`](https://github.com/apache/iceberg-rust/blob/20eb0feddac8f40bb9e9108a0744b7f356d69480/crates/iceberg/src/spec/snapshot.rs#L170-L184)):
+
+```rust
+    /// Get the schema of this snapshot.
+    pub fn schema(&self, table_metadata: &TableMetadata) -> Result<SchemaRef> {
+        Ok(match self.schema_id() {
+            Some(schema_id) => table_metadata
+                .schema_by_id(schema_id)
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::DataInvalid,
+                        format!("Schema with id {schema_id} not found"),
+                    )
+                })?
+                .clone(),
+            None => table_metadata.current_schema().clone(),
+        })
+    }
+```
+
+Every snapshot records the schema it was written with. The spec's `schema-id` is the "ID of the table's current schema when the snapshot was created" ([spec](https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/format/spec.md#L749)). For time travel, that's exactly what we want: last week's rows, read with last week's columns. But iceberg-rust 0.11 projects *every* scan with the snapshot's schema, current reads included, and that has a sharp edge. A schema-only change, such as adding a column, doesn't show up in reads until the next data commit. And a column that's dropped and then re-added comes back with its old values, even though the re-added column has a new field ID ([part 2](/blog/iceberg/iceberg-rust-2-create-table#a-columns-identity-is-its-field-id) covers why the ID, not the name, is a column's identity). The playground's conformance suite reproduces that against both iceberg-rust's in-memory catalog and Unity Catalog (`readded_column_reads_as_null`, a documented gap under both). Until it's fixed, the playground's own advice holds: don't re-add a dropped column's name.
+
+## What we covered, and where part 6 goes
+
+During our time together in this post, we opened the table's logbook. We saw one `loadTable` bring every snapshot along, read the history fields Unity Catalog writes into each `metadata.json`, and named the rule of thumb that makes time travel cheap: every snapshot is a complete table. We read the first snapshot back and watched it touch only that snapshot's files. We learned that a `Table` handle is its own snapshot, sorted out why metadata tables come back shuffled, and looked at what keeps the past around and what removes it.
+
+Back in the cockpit, the plane's logbook has two entries, and our pilot can open either one. In [part 6](/blog/iceberg/iceberg-rust-6-sql), we hand the controls to SQL: Apache DataFusion queries `iceberg_rust.rides` through the same catalog, and its `INSERT INTO` adds the two snapshots we saw in the shuffled list above. To get a head start, run `just rust::lesson 06` in the [playground](https://github.com/open-lakehouse/iceberg-playground/tree/fe5707488337c1ec682e2fdb2ebd1151c742eb90).
