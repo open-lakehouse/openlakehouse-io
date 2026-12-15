@@ -26,7 +26,7 @@ import img10 from "./p3-52b-dev-loop.png";
 import img11 from "./p3-57-lineage.png";
 import img12 from "./p3-58-map3.png";
 
-In Part 2, we showed how each car's drives land in the multimodal lakehouse: every image frame sits in a file column alongside its embedding and scene description, with declarative pipelines keeping everything up to date.
+In Part 2, we showed how each car's drives land in the multimodal lakehouse: every image frame sits in a FILE column alongside its embedding and scene description, with declarative pipelines keeping everything up to date.
 
 In Part 3, we'll use those columns to find more cases your model gets wrong - like turning left on red - and curate them into a training set. We will cover how to:
 
@@ -73,12 +73,12 @@ Updating a new feature column can be done two ways:
   - Pro: Writes are cheap.
   - Con: Every read does a little more work until the files are compacted.
 
-That's why compaction + merge-on-read is helpful to compact files at the right time so performance stays optimized.
+That's why merge-on-read works best with compaction at the right time, so performance stays optimized.
 
 <img src={img2} alt="The fleet table with its existing columns untouched, beside new column files that hold only frame_embedding_v2 and a card for compaction later" />
 *Only the new embeddings are written, and everything else stays where it is.*
 
-File formats outside of Parquet have built something similar using concepts like "two-dimensional storage", where a range of rows can span several files that each hold some of the columns, so the new embeddings go in new files and the files that hold the frames are never touched. It's effectively the same way to solve it as Delta and Iceberg have with Parquet.
+File formats outside of Parquet have built something similar using concepts like "two-dimensional storage", where a range of rows can span several files that each hold some of the columns, so the new embeddings go in new files and the files that hold the frames are never touched. It's effectively the same approach Delta and Iceberg take with Parquet.
 
 The benefits are clear: On a 50 GB table of 6 million rows by 1,000 columns, backfilling one column takes 15 minutes as a rewrite and 88 seconds with column updates, about 10 times faster with minimal impact on reads.
 
@@ -103,7 +103,7 @@ Each question calls for its own kind of query:
 - How often does this happen? A count by city
 - Which frames look like the reported one? A similarity search
 
-The first question - how many drives last week stopped at a red light before a left turn in each city - fits squarely into core analytic workloads: a scan and an aggregate. With the binary stored outside these files as FILE type, the engine can handle this efficiently, using the table's primary index to skip files based on column statistics whenever you filter on those indexed columns.
+The first question - how many drives last week stopped at a red light before a left turn in each city - fits squarely into core analytic workloads: a scan and an aggregate. With the binary stored outside the data files in a FILE column, the engine can handle this efficiently, using the table's primary index to skip files based on column statistics whenever you filter on those indexed columns.
 
 The second question - Which frames look like the reported one? - is different. To find frames semantically similar to the reported incident, you first need to look up that specific frame by its ID.
 
@@ -114,7 +114,7 @@ Because frame IDs are random tokens scattered across every file, the primary ind
 
 With that frame in hand, you ask for the 50 frames most like it among slow cars on one-way streets with a left turn coming up. This is where a nearest-neighbor join can run the similarity search, reading only the vectors and filter columns.
 
-<img src={img6} alt="A nearest-neighbor query in Python beside the query frame, with six dashcam frames that look like it returned from the BLOB column" />
+<img src={img6} alt="A nearest-neighbor query in Python beside the query frame, with six dashcam frames that look like it, returned from the BLOB column" />
 *The hits share the reported frame's kind of intersection and traffic, which no feature column captures.*
 
 As the table grows, the search can continue leaning on the vector index, which sorts the embeddings into groups of similar vectors:
@@ -122,7 +122,7 @@ As the table grows, the search can continue leaning on the vector index, which s
 - Exact search, without the index: Compares the reported frame's embedding with every candidate, so the work grows with the table.
 - Approximate search, with the index: Compares only the vectors in the closest groups, so it finds the closest matches without checking every row.
 
-On billion-vector datasets, large batch searches run more than 20 times faster with the index. Some file formats keep their indexes inside the table, whereas a scalable approach is integrating this with the catalog so as new drives land every day, the multimodal lakehouse index can adapt performantly.
+On billion-vector datasets, large batch searches run more than 20 times faster with the index. Some file formats keep their indexes inside the table, whereas a scalable approach integrates the index with the catalog, so that as new drives land every day, the multimodal lakehouse index can adapt performantly.
 
 Back on the workload map, the indexes help the selective questions most:
 
@@ -157,7 +157,7 @@ One underestimated improvement to a researcher's workstream is a good visual sur
 
 ## 4. Branching the data like code, so every experiment stays isolated
 
-Now that we have mined and curated the data for training - we need to support many experiments run on the same driving data at once. I might be looking into this left turn at red lights behavior, while another experiment I have going focuses on driving in the snow. Each agent builds a training set of their own, so each needs a branch of the data to mine and curate in, the way they keep software changes in a branch of the code. And importantly I want every training run to be reproducible later.
+Now that we have mined and curated the data for training, we need to support many experiments run on the same driving data at once. I might be looking into this left-turn-on-red behavior, while another experiment I have going focuses on driving in the snow. Each agent builds a training set of its own, so each needs a branch of the data to mine and curate in, the way engineers keep software changes in a branch of the code. And importantly I want every training run to be reproducible later.
 
 Software already has a clear loop for this, and data needs the same one:
 
@@ -175,7 +175,7 @@ Two ideas make that loop work:
 - Version: A point on one line of history. Every commit to a Delta table creates one, and MLflow records which one each run used, so a version pins down what a run saw.
 - Branch: A second line of history you can write to, without touching the main line or copying the data.
 
-What's important in the multimodal lakehouse is that branches not only exist in one table at a time, but are supported by the catalog so they can encompass a whole set of assets - multiple tables, volumes, etc. Here's how one works across the self-driving training set tables:
+What's important in the multimodal lakehouse is that branches aren't limited to one table at a time: they're supported by the catalog, so they can encompass a whole set of assets - multiple tables, volumes, etc. Here's how one works across the self-driving training set tables:
 
 - **Create:** A branch copies metadata rather than data, so it takes seconds, where a full copy of a large table takes many minutes.
 - **Work:** Every read and write lands in the branch, including the new embedding column and the recomputed duplicate groups.
