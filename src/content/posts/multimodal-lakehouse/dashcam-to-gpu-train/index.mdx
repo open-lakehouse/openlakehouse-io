@@ -26,7 +26,7 @@ import img9 from "./p4-85a-replay.png";
 import img10 from "./p4-87-mlflow.png";
 import img11 from "./p4-88-map4.png";
 
-In part 3, we created the training set - now the driving model trains. Now we will lay out the requirements for loading data onto GPUs.
+In part 3, we created the training set; now the driving model trains. First, we will lay out the requirements for loading data onto GPUs.
 
 This is part 4 of our six-part series on the multimodal lakehouse:
 
@@ -41,21 +41,21 @@ This is part 4 of our six-part series on the multimodal lakehouse:
 
 An important component of the multimodal lakehouse is optimizing how quickly GPUs can load and train on new datasets. A data loader works under a different contract than a traditional query engine optimized for analytics:
 
-- Analytical queries focus on returning a complete answer as quickly as possible
-- A data loader focuses on loading as many samples as possible to every GPU at every step
+- Analytical queries focus on returning a complete answer as quickly as possible.
+- A data loader focuses on loading as many samples as possible to every GPU at every step.
 
-Timing matters because training is synchronized. After each step, the GPUs exchange results before any can continue so one late batch of the dashcam frames stalls the entire run.
+Timing matters because training is synchronized. After each step, the GPUs exchange results before any can continue, so one late batch of the dashcam frames stalls the entire run.
 
 An important number to track is GPU saturation, the share of time the GPUs spend computing rather than waiting. GPUs cost the same whether they compute or wait, so eight GPUs that spend 40 percent of their time waiting for frames leave you paying for more than three that do nothing.
 
 <img src={img0} alt="Two sets of bars for GPUs 0 to 3: when the loader falls behind they compute 60 percent of the time and wait the rest, and when it keeps up they compute almost all the time" />
 *In this illustrative run, a loader that falls behind leaves every GPU waiting 40 percent of the time.*
 
-Utilization is important but doesn't tell the full story; it's also important to measure raw throughput too, which for the driving model means the frames trained each second. In tests we've seen that GPUs which showed 98 percent can still be optimized for throughput and batching, making them 6 times faster.
+Utilization is important but doesn't tell the full story; it's also important to measure raw throughput, which for the driving model means the frames trained each second. In tests we've seen that GPUs which showed 98 percent utilization can still be optimized for throughput and batching, making them six times faster.
 
 ## 2. Ensuring fast retrieval of datasets from object storage
 
-For certain training workloads, such as improving our self-driving model, we are reading a few chosen rows instead of scanning them all - e.g. the IDs of left turns at a red light which we mined and curated earlier - this is where point lookups need to be fast from storage - one example of random access. We also need to be able to sample and shuffle data for training, another example of random access.
+For certain training workloads, such as improving our self-driving model, we are reading a few chosen rows instead of scanning them all (e.g., the IDs of left turns at a red light that we mined and curated earlier). This is where point lookups need to be fast from storage, one example of random access. We also need to be able to sample and shuffle data for training, another example of random access.
 
 This is something that is key to the multimodal lakehouse. Parquet has multiple ways to address the performance requirements for training:
 
@@ -66,7 +66,7 @@ This is something that is key to the multimodal lakehouse. Parquet has multiple 
 
 Consider reading one value, such as one frame's embedding in column B at row N. This is called a point read, and a training job does one for every sample when it reads frames in shuffled order. In Parquet:
 
-- The reader opens the footer, finds the row group that holds row N, and reads and decodes the whole column chunk.
+- **Without a page index:** The reader opens the footer, finds the row group that holds row N, and reads and decodes the whole column chunk.
 - **With a page index:** The reader looks up the one page that covers row N, and reads and decodes just that page.
 
 For a short stretch of rows, the way a training job reads a clip of consecutive frames from one drive, Parquet's default settings take about 360 times as long as a writer tuned for lookups. Turning on compression and a page index alone brings that within about 25 times.
@@ -75,18 +75,18 @@ Page size is the other dial. Pages of 8 KB read about a fifth of the bytes that 
 
 <img src={img1} alt="Bars for reading a clip of six consecutive dashcam frames with Parquet's defaults, with compression and a page index, and with a tuned writer, beside bars comparing 8 KB and 64 KB pages" />
 
-Other formats that market themselves as special for lookups solve it another way, with statistics for fixed ranges of a few thousand rows and a directory from rows to pages in every column, so one round trip fetches a range from every column. This is ultimately the same approach and a key takeaway is that data files are not one-size-fits-all. You always have to optimize the data at rest to improve based on how you want to access it dynamically and the beauty of the Parquet, Delta and Iceberg projects is that you can. For example, reading a thousand random rows gets about five times faster with page indexes written and used, files sorted by the key, and a faster reader.
+Other formats that market themselves as special for lookups solve it another way, with statistics for fixed ranges of a few thousand rows and a directory from rows to pages in every column, so one round trip fetches a range from every column. This is ultimately the same approach, and a key takeaway is that data files are not one-size-fits-all. You always have to optimize the data at rest based on how you want to access it dynamically, and the beauty of the Parquet, Delta and Iceberg projects is that you can. For example, reading a thousand random rows gets about five times faster with page indexes written and used, files sorted by the key, and a faster reader.
 
 And Parquet's footer, where every read starts, is improving too: a jump table and a modular footer let the reader open only the columns it needs, so a wide training table doesn't mean reading its whole footer before the first frame.
 
 <img src={img2} alt="Steps for reading one value from Parquet as most files are written and with a page index, above a thousand random rows at 1x with PyArrow and about 5x with Parquet tuned" />
 *On the same million-row file on local disk, a thousand random rows read about five times faster.*
 
-To circle back to our workload map, there are multiple places where point lookups and random access are necessary for the multimodal lakehouse, and that's why it's important to optimize for it:
+To circle back to our workload map, there are multiple places where point lookups and random access are necessary for the multimodal lakehouse, and that's why it's important to optimize for them:
 
 - a training run on a thin slice
 - a reviewer opening one frame by its ID
-- a similarity search fetching its 50 hits.
+- a similarity search fetching its 50 hits
 
 <img src={img3} alt="The workload map, with the data a question touches across the bottom and latency up the side, and three reads lit green: one frame by its ID, 50 frames like one the model got wrong, and a training run on a thin slice" />
 *Green marks the reads that get faster, from one frame by its ID to a training run on a thin slice.*
@@ -108,16 +108,16 @@ For many runs, the two-stage shuffle trains about as well as shuffling every row
 
 Two techniques keep the GPUs busy:
 
-- Prefetching: While the GPU computes one step, the loader fetches and decodes the next batch, so loading hides behind compute.
-- A local cache: The first time the loader fetches an image, it copies it to local disk, so later epochs read from that cache instead of remote storage.
+- **Prefetching:** While the GPU computes one step, the loader fetches and decodes the next batch, so loading hides behind compute.
+- **A local cache:** The first time the loader fetches an image, it copies it to local disk, so later epochs read from that cache instead of remote storage.
 
 In practice, the biggest gains come from #1 making sure you aren't shooting yourself in the foot by using the wrong settings for your Parquet files, and #2 using a battle-tested data loader that can prefetch efficiently.
 
-The beauty of doing everything in a multimodal lakehouse is that the whole data system is optimized for fast experimentation. For example, decoding several cameras per sample can also keep a node's processors so busy that training slows, so an intelligent data pipeline moves that work to separate workers or does it ahead of time.
+The beauty of doing everything in a multimodal lakehouse is that the whole data system is optimized for fast experimentation. For example, decoding the frames from several cameras per sample can also keep a node's processors so busy that training slows, so an intelligent data pipeline moves that work to separate workers or does it ahead of time.
 
-## 3. The harder problem than storage is dealing with finicky GPUs
+## 3. A harder problem than storage: dealing with finicky GPUs
 
-Outside of just data loading optimizations, the multimodal lakehouse has to adapt to hardware failure, which is costly for training because of the duration of the job, which is different than traditional analytics.
+Outside of just data loading optimizations, the multimodal lakehouse has to adapt to hardware failure, which is costly for training because training jobs run far longer than traditional analytics queries.
 
 A query engine can always rerun a failed task, but a training run on thousands of GPUs can encounter multiple hardware faults a day in memory, networking and the hosts themselves.
 
