@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Clock } from "lucide-react";
 import { YouTubeEmbed } from "@/components/YouTubeEmbed";
+import { Transcript } from "@/components/podcast/Transcript";
 import { getAuthor } from "@/content/content";
 import { MdxProvider } from "@/components/MdxProvider";
 import { SiteHeader } from "@/components/SiteHeader";
@@ -28,25 +29,6 @@ import {
 import { SITE_URL } from "@/lib/seo";
 import { ListenLinks } from "./PodcastIndex";
 
-/** Speaker lines look like "Scott Haines: text". */
-const Transcript = ({ text }: { text: string }) => (
-  <div className="flex flex-col gap-4 text-[0.95rem] leading-relaxed">
-    {text
-      .split(/\n{2,}/)
-      .filter((p) => p.trim())
-      .map((para, i) => {
-        const m = para.match(/^([A-Z][\w .'-]{1,40}):\s([\s\S]*)$/);
-        return m ? (
-          <p key={i}>
-            <strong className="font-semibold text-foreground">{m[1]}:</strong> {m[2]}
-          </p>
-        ) : (
-          <p key={i}>{para}</p>
-        );
-      })}
-  </div>
-);
-
 const EpisodePage = () => {
   const { slug = "" } = useParams();
   const episode = getEpisode(slug);
@@ -68,6 +50,7 @@ const EpisodePage = () => {
 
   const video = youtubeFor(episode);
   const authors = (meta?.authors ?? []).map(getAuthor).filter(Boolean);
+  const chapters = meta?.chapters ?? [];
   const heading = episodeTitle(episode);
   const description = meta?.excerpt ?? (episode.summary.length > 300 ? `${episode.summary.slice(0, 297)}...` : episode.summary);
   const idx = episodes.indexOf(episode);
@@ -134,6 +117,23 @@ const EpisodePage = () => {
           </header>
 
           {video && <YouTubeEmbed videoId={video.id} title={episode.title} />}
+          {chapters.length > 0 && (
+            <nav aria-labelledby="chapters-heading" className="mt-10 rounded-2xl border border-border bg-card p-6">
+              <h2 id="chapters-heading" className="font-mono text-xs uppercase tracking-[0.08em] text-primary">
+                In this episode
+              </h2>
+              <ol className="mt-4 grid gap-1 sm:grid-cols-2">
+                {chapters.map((c, i) => (
+                  <li key={c.id}>
+                    <a href={`#${c.id}`} className="flex gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted hover:text-primary">
+                      <span aria-hidden="true" className="w-5 shrink-0 font-mono text-xs leading-6 text-muted-foreground">{i + 1}</span>
+                      <span>{c.title}</span>
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+          )}
           {Writeup && (
             <div className="prose post-article mt-10">
               <MdxProvider>
@@ -162,12 +162,7 @@ const EpisodePage = () => {
             <section aria-labelledby="transcript-heading" className="mt-12">
               <h2 id="transcript-heading" className="mb-2 text-2xl font-semibold tracking-tight">Transcript</h2>
               <p className="mb-6 text-sm text-muted-foreground">Machine-generated; may contain errors.</p>
-              <details className="group rounded-2xl border border-border bg-card p-6">
-                <summary className="cursor-pointer font-medium text-primary">Show the full transcript</summary>
-                <div className="mt-6 text-muted-foreground">
-                  {transcript ? <Transcript text={transcript} /> : <p>Loading the transcript...</p>}
-                </div>
-              </details>
+              <Transcript text={transcript} />
             </section>
           )}
 

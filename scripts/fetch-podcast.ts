@@ -171,14 +171,41 @@ export function parseFeed(xml: string, pinned: Map<string, string>): Omit<Episod
 }
 
 /**
+ * The write-up's H2 sections, as the "In this episode" chapters. Ids match
+ * rehype-slug (github-slugger): lowercase, punctuation dropped, spaces to
+ * dashes, repeats suffixed -1, -2. Only headings the write-up really has.
+ */
+export const chapterHeadings = (mdx: string): { id: string; title: string }[] => {
+  const body = mdx.replace(/^---\n[\s\S]*?\n---\n?/, "");
+  const seen = new Map<string, number>();
+  const chapters: { id: string; title: string }[] = [];
+  let inFence = false;
+  for (const line of body.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    const m = !inFence && line.match(/^##\s+(.+?)\s*$/);
+    if (!m) continue;
+    const title = m[1].replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*]/g, "").trim();
+    const base = title.toLowerCase().replace(/[^\p{L}\p{N}\p{M}_\- ]/gu, "").replace(/ /g, "-");
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    chapters.push({ id: n ? `${base}-${n}` : base, title });
+  }
+  return chapters;
+};
+
+/**
  * Index the episode write-ups (src/content/podcast/writeups/<slug>.mdx) so
  * list pages can show their titles without bundling every MDX body.
  */
-function indexWriteups() {
-  const out: Record<string, { title: string; excerpt?: string; authors: string[]; tags: string[] }> = {};
+export function indexWriteups() {
+  const out: Record<string, { title: string; excerpt?: string; authors: string[]; tags: string[]; chapters: { id: string; title: string }[] }> = {};
   if (existsSync(WRITEUP_DIR)) {
     for (const f of readdirSync(WRITEUP_DIR).filter((n) => n.endsWith(".mdx")).sort()) {
-      const fm = readFileSync(resolve(WRITEUP_DIR, f), "utf8").match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
+      const source = readFileSync(resolve(WRITEUP_DIR, f), "utf8");
+      const fm = source.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
       const field = (k: string) => fm.match(new RegExp(`^${k}:\\s*(.*)$`, "m"))?.[1]?.trim();
       const unquote = (v?: string) => v?.replace(/^"(.*)"$/, "$1").replace(/\\"/g, '"');
       const list = (v?: string) => (v ? v.replace(/^\[|\]$/g, "").split(",").map((x) => x.trim()).filter(Boolean) : []);
@@ -187,6 +214,7 @@ function indexWriteups() {
         excerpt: unquote(field("excerpt")),
         authors: list(field("authors")),
         tags: list(field("tags")),
+        chapters: chapterHeadings(source),
       };
     }
   }
