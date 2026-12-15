@@ -64,7 +64,7 @@ To see how this plays out in practice, imagine you run the team that trains the 
 Your goal is to turn this into a flywheel. The fleet collects drives, engineers find the cases the model gets wrong, the model trains on them, and a new version ships back to the cars. The faster that loop turns, the faster the model improves. Today, though, every step in that loop gets stuck waiting on another copy of the data.
 
 <img src={img1} alt="A loop of four steps, Collect, Find, Train and Ship, with a red copy tag on each arrow between them" />
-*Each arrow in the loop is a copy of the data today slowing down the flywheel*
+*Each arrow in the loop is a copy of the data today, slowing down the flywheel.*
 
 Right now, for example, the model has started hesitating at intersections. The culprits are rare edge cases - like making a left turn on red from one one-way street onto another, which is legal in many places once the road is clear.
 
@@ -84,9 +84,9 @@ The fleet data is different from traditional analytics data - both in size and i
 
 - Analytics: A data warehouse usually stores numbers and short strings. A typical query scans millions of rows to return a small summary.
 - Classical ML: Models like recommendation engines train on rows of features that can often fit right in memory.
-- LLMs and multimodal AI: These models train on petabytes of data - including unstructured data like images, audio, and video
+- LLMs and multimodal AI: These models train on petabytes of data - including unstructured data like images, audio, and video.
 
-Storage formats have been historically optimized for the first two workloads. Now when teams had to deal with multimodal data they faced paper cuts that forced them to copy their data into a separate system for every stage of the pipeline:
+Storage formats have been historically optimized for the first two workloads. Now that teams have to deal with multimodal data, they face paper cuts that force them to copy their data into a separate system for every stage of the pipeline:
 
 - **Land:** Raw drives sit in object storage.
 - **Mine:** Metadata goes into a warehouse, embeddings (the lists of numbers used to find similar frames) go into a vector database, and the frames themselves sit in yet more object storage.
@@ -115,13 +115,13 @@ In practice, that means one governed dataset serves every workload. Each row in 
 From those exact same rows, you can run a curation filter, a similarity search, or a training job - each in a line of code, without making a single copy.
 
 <img src={img5} alt="A table of dashcam frames with columns for speed, traffic light, next turn, the maneuver and an embedding, above one-line calls for curation, search and training" />
-*Curation, search, and training each read the same rows*
+*Curation, search, and training each read the same rows.*
 
 Because each of these jobs puts very different demands on the data, we'll map them out on a simplified chart:
 
 - Horizontal axis: How much data a query touches.
 - Vertical axis: Latency (how fast you need an answer).
-- Bubble size: Throughput (how many rows or answers you need per second)
+- Bubble size: Throughput (how many rows or answers you need per second).
 
 <img src={img6} alt="A bubble chart with the data a question touches across the bottom and the time to an answer up the side, placing seven of the team's workloads from one row to every row" />
 *Questions about one frame need fast answers, while a training run over every frame can take hours.*
@@ -149,7 +149,7 @@ Outside of the engine processing the data, there are three layers we will focus 
 
 - **Catalog:** Holds the table's name, permissions, and location.
 - **Table format:** The metadata layer that turns a folder of files into a table, telling the engine which files to open.
-- **Data files:** The actual files holding the rows themselves
+- **Data files:** The actual files holding the rows themselves.
 
 Delta Lake and Iceberg have become the industry standards for table formats, with Parquet as the standard for data files.
 
@@ -174,7 +174,7 @@ Compression is a big reason scan formats end up decoding such large chunks.
 
 Connecting this back to the workload map, scans sit on the right:
 
-- counting drives by city and running deduplication sweep across millions of rows and want large blocks that are cheap to read sequentially
+- counting drives by city and running deduplication both sweep across millions of rows and want large blocks that are cheap to read sequentially.
 
 Selected reads sit on the left:
 
