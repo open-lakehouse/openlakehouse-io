@@ -7,6 +7,7 @@ import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious
 import { Calendar, Github, MessageCircle, Users, ExternalLink } from "lucide-react";
 import { Seo } from "@/components/Seo";
 import { MEETUP_GALLERY } from "@/content/community";
+import { FieldNotes } from "@/components/community/FieldNotes";
 
 const gallery = MEETUP_GALLERY;
 
@@ -112,6 +113,8 @@ const Community = () => {
           ))}
         </div>
       </section>
+
+      <FieldNotes />
 
       {/* Past meetups gallery */}
       <section className="container pb-20 md:pb-28">
