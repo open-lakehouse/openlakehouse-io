@@ -2,6 +2,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Helmet } from "react-helmet-async";
 import { Link } from "react-router-dom";
 import { AGENTIC_DATA_ENGINEERING, AGENTIC_LAKEHOUSE } from "@/content/agentic";
+import { SectionHeader } from "@/components/site/SectionHeader";
 
 export type QA = { q: string; a: React.ReactNode; aText: string };
 
@@ -246,7 +247,7 @@ export function FAQ() {
     <section
       id="faq"
       aria-labelledby="faq-heading"
-      className="py-20 md:py-28 border-t border-border/40"
+      className="py-20 md:py-24 border-t border-border/40"
       itemScope
       itemType="https://schema.org/FAQPage"
     >
@@ -255,14 +256,13 @@ export function FAQ() {
       </Helmet>
 
       <div className="container max-w-4xl">
-        <header className="text-center mb-12 md:mb-16">
-          <h2 id="faq-heading" className="text-4xl md:text-5xl font-display tracking-tight mb-4">
-            Frequently Asked Questions
-          </h2>
-          <p className="text-muted-foreground text-lg">
-            Direct answers about the Open Lakehouse, Delta Lake, Iceberg, Unity Catalog, MLflow, and Apache Spark.
-          </p>
-        </header>
+        <SectionHeader
+          className="mb-12"
+          eyebrow="Questions"
+          title="Frequently Asked Questions"
+          titleId="faq-heading"
+          description="Direct answers about the Open Lakehouse, Delta Lake, Iceberg, Unity Catalog, MLflow, and Apache Spark."
+        />
 
         <Accordion type="single" collapsible className="space-y-3">
           {faqs.map((f, i) => (
