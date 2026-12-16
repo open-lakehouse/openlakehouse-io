@@ -1,0 +1,133 @@
+---
+title: "Deployment: Ship the model and keep the flywheel turning"
+subtitle: "How the new model reaches the fleet, how every drive feeds the next training set, and how one governed copy keeps that loop fast and safe."
+date: 2026-12-15
+authors: [john-spencer]
+excerpt: "How the new model reaches the fleet, how every drive feeds the next training set, and how one governed copy keeps that loop fast and safe."
+tags: [multimodal, lakehouse, ai-training-data, agents, governance, iceberg]
+include: [blog]
+kind: post
+status: preview
+series: from-dashcam-frame-to-gpu
+seriesPart: 6
+video: u5NT4Y1jsmk
+---
+
+import img0 from "./p6-93-flywheel.png";
+import img1 from "./p6-93c-modes.png";
+import img2 from "./p6-s5-zo-loop.png";
+import img3 from "./p6-s6-zo-detect.png";
+import img4 from "./p6-s8-zo-sandbox.png";
+
+In part 5, the driving model practiced in thousands of simulations - now it's time to ship the model. In this part, we'll:
+
+- **Look at the flywheel** that turns when one copy serves every workload shape
+- **Catch the failures nobody sees** as experiments multiply, and fix them safely on a branch
+
+This is the final part of our six-part series on the multimodal lakehouse:
+
+- [Part 1: Series introduction](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction)
+- [Part 2: Land and transform](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-land-and-transform)
+- [Part 3: Mine and curate](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate)
+- [Part 4: Train](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-train)
+- [Part 5: Reinforcement learning in simulation](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-reinforcement-learning)
+- **Part 6: Deployment**
+
+## 1. The flywheel: every workload shape on one copy
+
+The new model is deployed to the fleet. Before a new model reaches every car, it has to pass a gate:
+
+- **Held-out tests:** The model is evaluated in simulation on exam scenarios that were kept out of practice.
+- **A staged rollout:** Test rides with a safety driver come first, then a small share of the fleet, and only then every car.
+
+Once the model is deployed, every drive sends back more data, including the moments it still gets wrong:
+
+- A streaming pipeline lands those drives in the lakehouse as they arrive, next to the operational tables the fleet's apps use.
+- Engineers find the new mistakes with interactive queries and batch analytics.
+- Those cases improve the next training set, and each one becomes a test the next model must pass.
+
+It is important we create a flywheel to continue improving the model. With one governed copy of the data, no step waits for a copy, so the flywheel turns as fast as your researchers can coordinate agents.
+
+<img src={img0} alt="Land, mine, curate, train and deploy form a loop around a multimodal lakehouse that holds streaming ingest, operational tables, and tables and files" />
+*New drives, the fleet's operational tables and the next training set all live on one copy.*
+
+Beyond self-driving, any AI system really runs in three modes:
+
+- Real-time serving answers every request in milliseconds.
+- Interactive discovery digs through what serving collected, such as feedback and traces, to find what to improve.
+- Batch jobs analyze all of it and build the next training set.
+
+With a multimodal lakehouse, the three modes share one governed copy.
+
+<img src={img1} alt="Real-time serving, interactive discovery and batch each read one governed copy that holds data for serving and data from serving, and serve the agents and apps above them" />
+
+And under the hood, the lakehouse optimizes both how the data is stored and what hardware it is stored on to balance capacity and cost:
+
+- Memory, for data that needs millisecond latency.
+- Local caches, for less latency-sensitive workloads.
+- Plain object storage, for everything else.
+
+## 2. More experiments, and the failures nobody sees
+
+Every layer of the stack in the multimodal lakehouse is optimized to make autonomous training faster and cheaper.
+
+The goal is for one researcher's attention to steer many experiments in parallel. An agent can watch over them in the background, with only the access it needs, in a loop of four steps:
+
+- Detect a problem
+- Diagnose its cause
+- Fix it in a sandbox, a branch of the table
+- Ask a person to approve the fix before anything in production changes
+
+The loop can move fast because there's a single copy of the data in a multimodal lakehouse, and that copy can be branched safely.
+
+<img src={img2} alt="Four steps in a row (detect, diagnose, fix in a sandbox and you approve), with a dashed arrow from the last step back to the first" />
+*The agent watches and fixes, and a person still makes the call.*
+
+To see how this plays out, follow one failure through the loop of our self-driving car.
+
+**Detect:** On a Tuesday night, the job that writes the frame embeddings, the lists of numbers that similarity search compares, moves to a newer embedding model. It finishes green, but a check that compares each night's embeddings with the last 30 days fires when their average drifts too far, so nobody has to watch a chart.
+
+<img src={img3} alt="The nightly embedding job succeeds on Monday, Tuesday and Wednesday, while a chart shows drift jumping above the threshold on Tuesday and a check fires on the frame_embedding column" />
+*Every nightly run succeeded, yet the drift check fired.*
+
+**Diagnose:** The agent then reads the job's configuration history, the table's commits and its lineage, and traces two later problems to that one change:
+
+- Deduplication kept far fewer night frames.
+- This week's training set was built from those rows.
+
+The team gets one cause to fix, not three alerts.
+
+**Fix in a sandbox:** The fix is tested on a branch of the frames table, never on the main line. Because the branch comes from the same copy, the fix runs on exactly the data production holds, without copying any of it. Branching lives in two places:
+
+- The table format can branch a single table, as Iceberg does.
+- The catalog can branch every table a job touches.
+
+On the branch, the agent pins the previous embedding model, re-embeds the last seven days and reruns the deduplication. Then it checks four things:
+
+- No frame is missing its embedding.
+- The embeddings sit back near their baseline.
+- Night frames are back to their usual share.
+- A search for known frames still finds them.
+
+<img src={img4} alt="A branch called fix_embeddings splits off the frames table's untouched main line for three steps, with four passing checks listed beside it" />
+*The main line stays untouched while a week of frames is re-embedded on the branch.*
+
+**You approve:** The agent then sends its proposal: the one-line edit to the job, the checks it passed and the 1.2M rows it would change. Once you approve, the main line moves ahead to match the branch, a step called a fast-forward, and production gets the corrected column. Everything before that click ran on its own, and the bad week never reaches a model.
+
+This is the type of zero-overhead future that autonomous training requires, catching issues in the data system at every stage:
+
+- ETL: e.g., a firmware update that writes black frames shows up as a drop in brightness.
+- Mine: e.g., a new embedding model shows up as drift.
+- Curate: e.g., a threshold that drops night frames shows up in their share of the training set.
+- Simulation: e.g., a grader that gives every attempt the same score shows up as rewards with no spread.
+
+That closes the loop, and the series. Thank you for following along!
+
+- [Part 1: Series introduction](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction)
+- [Part 2: Land and transform](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-land-and-transform)
+- [Part 3: Mine and curate](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate)
+- [Part 4: Train](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-train)
+- [Part 5: Reinforcement learning in simulation](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-reinforcement-learning)
+- **Part 6: Deployment**
+
+*Image credits: dashcam frames from the L2D dataset by Yaak (Apache 2.0); lidar sweeps rendered from the Boreas dataset, University of Toronto (CC BY 4.0).*
