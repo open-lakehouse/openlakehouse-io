@@ -135,6 +135,7 @@ full text of every article is mirrored in /llms-full.txt.
 - [Unity Catalog posts](https://openlakehouse.io/blog/category/unity-catalog)
 
 ## Blog posts
+- [Unity Catalog storage — credentials, external locations, and managed storage](https://unitycatalog.io/blogs/unity-catalog-storage/)
 - [Deployment: Ship the model and keep the flywheel turning](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment): How the new model reaches the fleet, how every drive feeds the next training set, and how one governed copy keeps that loop fast and safe.
 - [Reinforcement learning in simulation: Train on fresh attempts without a second copy of the data](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-reinforcement-learning): How a driving model learns by practicing in a simulator, and how every scored attempt reaches one governed table while the trainer is still reading.
 - [Train: Keep every GPU fed, straight from the table](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-train): What a trainer needs from its data, how Parquet can be written for lookups, and how a driving model trains on GPUs straight from the table.

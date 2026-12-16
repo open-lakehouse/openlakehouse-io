@@ -1,0 +1,27 @@
+# Top-level compose entrypoint. Every backing service is pulled in via `include:`.
+# The file list is owned by the planner, not edited by hand.
+name: uc-local
+
+configs:
+  postgres_init:
+    file: ./modules/postgres/init-databases.sh
+  unitycatalog_bootstrap_storage:
+    file: ./modules/unity-catalog-oss/bootstrap_storage.py
+
+secrets:
+  postgres_password:
+    file: ./modules/postgres/secrets/postgres_password
+  unitycatalog_hibernate_properties:
+    file: ./modules/unity-catalog-oss/secrets/hibernate.properties
+  unitycatalog_server_properties:
+    file: ./modules/unity-catalog-oss/secrets/server.properties
+  unitycatalog_storage:
+    file: ./modules/unity-catalog-oss/secrets/storage.txt
+
+include:
+  - path: ./modules/postgres/compose.yaml
+    project_directory: .
+  - path: ./modules/rustfs/compose.yaml
+    project_directory: .
+  - path: ./modules/unity-catalog-oss/compose.yaml
+    project_directory: .

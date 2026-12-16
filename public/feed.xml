@@ -6,7 +6,19 @@
     <description>Release notes, tutorials, and deep dives on Delta Lake, Apache Iceberg, Unity Catalog, MLflow, and Apache Spark.</description>
     <language>en</language>
     <atom:link href="https://openlakehouse.io/feed.xml" rel="self" type="application/rss+xml" />
-    <lastBuildDate>Tue, 15 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <lastBuildDate>Wed, 16 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <item>
+      <title>Unity Catalog storage — credentials, external locations, and managed storage</title>
+      <link>https://unitycatalog.io/blogs/unity-catalog-storage/</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/unity-catalog/unity-catalog-storage</guid>
+      <pubDate>Wed, 16 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Originally published by Unity Catalog: https://unitycatalog.io/blogs/unity-catalog-storage/</description>
+      <dc:creator>Robert Pack</dc:creator>
+      <category>Unity Catalog</category>
+      <category>unity-catalog</category>
+      <category>governance</category>
+      <category>lakehouse</category>
+    </item>
     <item>
       <title>Deployment: Ship the model and keep the flywheel turning</title>
       <link>https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment</link>
