@@ -1,0 +1,191 @@
+---
+title: "Train: Keep every GPU fed, straight from the table"
+subtitle: "What a trainer needs from its data, how Parquet can be written for lookups, and how a driving model trains on GPUs straight from the table."
+date: 2026-12-15
+authors: [john-spencer]
+excerpt: "What a trainer needs from its data, how Parquet can be written for lookups, and how a driving model trains on GPUs straight from the table."
+tags: [multimodal, lakehouse, ai-training-data, parquet, pytorch, mlflow]
+include: [blog]
+kind: post
+status: preview
+series: from-dashcam-frame-to-gpu
+seriesPart: 4
+video: YIbqYfGuWqQ
+---
+
+import img0 from "./p4-62-saturation.png";
+import img1 from "./p4-44l-written3.png";
+import img2 from "./p4-44-fmt-pointread.png";
+import img3 from "./p4-44j-pgimpact.png";
+import img4 from "./p4-65-loader.png";
+import img5 from "./p4-66a-shuffle.png";
+import img6 from "./p4-78-failures.png";
+import img7 from "./p4-80-ckpt1.png";
+import img8 from "./p4-83-chain.png";
+import img9 from "./p4-85a-replay.png";
+import img10 from "./p4-87-mlflow.png";
+import img11 from "./p4-88-map4.png";
+
+In part 3, we created the training set; now the driving model trains. First, we will lay out the requirements for loading data onto GPUs.
+
+This is part 4 of our six-part series on the multimodal lakehouse:
+
+- [Part 1: Series introduction](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction)
+- [Part 2: Land and transform](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-land-and-transform)
+- [Part 3: Mine and curate](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate)
+- **Part 4: Train**
+- [Part 5: Reinforcement learning in simulation](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-reinforcement-learning)
+- [Part 6: Deployment](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment)
+
+## 1. The requirements for loading data onto GPUs
+
+An important component of the multimodal lakehouse is optimizing how quickly GPUs can load and train on new datasets. A data loader works under a different contract than a traditional query engine optimized for analytics:
+
+- Analytical queries focus on returning a complete answer as quickly as possible.
+- A data loader focuses on loading as many samples as possible to every GPU at every step.
+
+Timing matters because training is synchronized. After each step, the GPUs exchange results before any can continue, so one late batch of the dashcam frames stalls the entire run.
+
+An important number to track is GPU saturation, the share of time the GPUs spend computing rather than waiting. GPUs cost the same whether they compute or wait, so eight GPUs that spend 40 percent of their time waiting for frames leave you paying for more than three that do nothing.
+
+<img src={img0} alt="Two sets of bars for GPUs 0 to 3: when the loader falls behind they compute 60 percent of the time and wait the rest, and when it keeps up they compute almost all the time" />
+*In this illustrative run, a loader that falls behind leaves every GPU waiting 40 percent of the time.*
+
+Utilization is important but doesn't tell the full story; it's also important to measure raw throughput, which for the driving model means the frames trained each second. In tests we've seen that GPUs which showed 98 percent utilization can still be optimized for throughput and batching, making them six times faster.
+
+## 2. Ensuring fast retrieval of datasets from object storage
+
+For certain training workloads, such as improving our self-driving model, we are reading a few chosen rows instead of scanning them all (e.g., the IDs of left turns at a red light that we mined and curated earlier). This is where point lookups need to be fast from storage, one example of random access. We also need to be able to sample and shuffle data for training, another example of random access.
+
+This is something that is key to the multimodal lakehouse. Parquet has multiple ways to address the performance requirements for training:
+
+- **The page size:** Pages of a few kilobytes instead of a megabyte keep the page a lookup lands on small.
+  - They compress less well with a general-purpose compressor, but encodings built for one column lose little.
+- **The page index:** Its column index keeps each page's smallest and largest value, so a filter can skip pages.
+  - Lookups depend on its offset index, which lists where each page starts and which row it begins with, so a lookup by row number goes straight to one page.
+
+Consider reading one value, such as one frame's embedding in column B at row N. This is called a point read, and a training job does one for every sample when it reads frames in shuffled order. In Parquet:
+
+- **Without a page index:** The reader opens the footer, finds the row group that holds row N, and reads and decodes the whole column chunk.
+- **With a page index:** The reader looks up the one page that covers row N, and reads and decodes just that page.
+
+For a short stretch of rows, the way a training job reads a clip of consecutive frames from one drive, Parquet's default settings take about 360 times as long as a writer tuned for lookups. Turning on compression and a page index alone brings that within about 25 times.
+
+Page size is the other dial. Pages of 8 KB read about a fifth of the bytes that 64 KB pages read for the same lookups, but the index that finds them grows about five times larger, so each column can get the page size its reads need.
+
+<img src={img1} alt="Bars for reading a clip of six consecutive dashcam frames with Parquet's defaults, with compression and a page index, and with a tuned writer, beside bars comparing 8 KB and 64 KB pages" />
+
+Other formats that market themselves as special for lookups solve it another way, with statistics for fixed ranges of a few thousand rows and a directory from rows to pages in every column, so one round trip fetches a range from every column. This is ultimately the same approach, and a key takeaway is that data files are not one-size-fits-all. You always have to optimize the data at rest based on how you want to access it dynamically, and the beauty of the Parquet, Delta and Iceberg projects is that you can. For example, reading a thousand random rows gets about five times faster with page indexes written and used, files sorted by the key, and a faster reader.
+
+And Parquet's footer, where every read starts, is improving too: a jump table and a modular footer let the reader open only the columns it needs, so a wide training table doesn't mean reading its whole footer before the first frame.
+
+<img src={img2} alt="Steps for reading one value from Parquet as most files are written and with a page index, above a thousand random rows at 1x with PyArrow and about 5x with Parquet tuned" />
+*On the same million-row file on local disk, a thousand random rows read about five times faster.*
+
+To circle back to our workload map, there are multiple places where point lookups and random access are necessary for the multimodal lakehouse, and that's why it's important to optimize for them:
+
+- a training run on a thin slice
+- a reviewer opening one frame by its ID
+- a similarity search fetching its 50 hits
+
+<img src={img3} alt="The workload map, with the data a question touches across the bottom and latency up the side, and three reads lit green: one frame by its ID, 50 frames like one the model got wrong, and a training run on a thin slice" />
+*Green marks the reads that get faster, from one frame by its ID to a training run on a thin slice.*
+
+Data loaders now read Delta and Iceberg tables directly and stream batches to PyTorch - in the code below, the loader reads version 12 of the frames table, keeps the training split, and selects each frame with its route command, speed and label.
+
+<img src={img4} alt="Python code that reads version 12 of the frames table into a PyTorch DataLoader, beside the frames table flowing through a native data loader to GPUs 0 to 3, each with its own slice" />
+*Reading every curated frame in random order, again and again, is the most demanding shape on the workload map.*
+
+A training run needs random order, but it doesn't have to fetch rows one at a time. In the curated set, each Parquet file holds one stretch of one drive, and the loader shuffles in two stages:
+
+- **Stage 1:** It deals whole files out to the GPUs, in a new order on every pass over the data, called an epoch. Each GPU scans its files from start to finish, which is what Parquet does best.
+- **Stage 2:** Each GPU mixes rows from several drives in a buffer before it builds a batch, and only then fetches each frame's image through its BLOB reference.
+
+<img src={img5} alt="Eight drive files dealt two each to GPUs 0 to 3, then rows from drives 4 and 6 mixed in GPU 0's buffer before they form a batch" />
+*GPU 0 gets drives 4 and 6 this epoch, and mixes their rows before it builds a batch.*
+
+For many runs, the two-stage shuffle trains about as well as shuffling every row, though how much shuffling a run needs depends on the use case, and some runs need every row shuffled. Thin slices, shuffles by ID, weighted sampling and one-example lookups still need point reads.
+
+Two techniques keep the GPUs busy:
+
+- **Prefetching:** While the GPU computes one step, the loader fetches and decodes the next batch, so loading hides behind compute.
+- **A local cache:** The first time the loader fetches an image, it copies it to local disk, so later epochs read from that cache instead of remote storage.
+
+In practice, the biggest gains come from #1 making sure you aren't shooting yourself in the foot by using the wrong settings for your Parquet files, and #2 using a battle-tested data loader that can prefetch efficiently.
+
+The beauty of doing everything in a multimodal lakehouse is that the whole data system is optimized for fast experimentation. For example, decoding the frames from several cameras per sample can also keep a node's processors so busy that training slows, so an intelligent data pipeline moves that work to separate workers or does it ahead of time.
+
+## 3. A harder problem than storage: dealing with finicky GPUs
+
+Outside of just data loading optimizations, the multimodal lakehouse has to adapt to hardware failure, which is costly for training because training jobs run far longer than traditional analytics queries.
+
+A query engine can always rerun a failed task, but a training run on thousands of GPUs can encounter multiple hardware faults a day in memory, networking and the hosts themselves.
+
+<img src={img6} alt="A 54-day timeline of one training run on 16,384 GPUs, crowded with red ticks for 419 unexpected interruptions" />
+*Every red tick is one of the 419 interruptions, about one every three hours.*
+
+Failures that still land mid-run are the training engine's part, and checkpoints let them cost minutes rather than hours. The simple approach gathers the whole model onto one GPU and writes a single file, and while that one writer works, every other GPU waits.
+
+<img src={img7} alt="Ranks 1 to 3 marked idle while rank 0, the single writer, gathers the model and writes one checkpoint file to storage, above a bar where a striped red gap separates two compute steps" />
+*While rank 0 writes the whole checkpoint, every other GPU stalls.*
+
+Two improvements cut that pause:
+
+- **Distributed checkpointing:** Every GPU writes its own piece, called a shard, in parallel, plus a small metadata file that records the layout.
+- **Asynchronous saves:** The state is copied to a staging buffer in memory and uploaded in the background, so training resumes almost at once.
+
+Each step makes the next one affordable: parallel saves are fast, asynchronous saves are nearly free, cheap saves let you checkpoint often, and frequent checkpoints limit what a failure can cost. Record the data position and the random state too, or a resumed run will quietly retrain on frames it has already seen.
+
+If a node fails 30 hours into the driving model's run, with a checkpoint every 15 minutes, the run resumes from the last one at the same frame and loses at most 15 minutes instead of 30 hours.
+
+<img src={img8} alt="Four linked cards, from parallel saves to frequent checkpoints, above distributed checkpoint code that also saves the data position and the random state" />
+*In this illustrative case, a failure 30 hours in costs at most 15 minutes.*
+
+## 4. Tracking every run with MLflow
+
+Lastly, now that we have optimized our costly GPUs, it's important to optimize the other scarce resource, which is human attention.
+
+Tracking shows what each run did, what it cost and which data it learned from. Logs stream into MLflow seconds after a run is submitted, and an agent can explain any line or read the GPU metrics: if the driving model's GPUs are busy but use only about a fifth of their memory, it suggests a larger batch that it estimates could raise throughput four to eight times.
+
+Tracking pays off most when something goes wrong. Say the gradient norm, the size of the signal each step uses to adjust the model, spikes at step 41,300:
+
+- Because the loader logs which rows went into every batch, the team goes straight to the 256 frames behind the spike.
+- One frame has a gradient about 950 times the median.
+- Replaying it on a CPU takes about a second, and shows a broken label.
+
+One team training a large video model found a spike exactly this way.
+
+<img src={img9} alt="A gradient-norm chart for steps 41,000 to 41,600 with a spike at step 41,300, beside three cards: the loader logged that batch's rows, one frame at about 950x the median, and a replay on a CPU in about a second" />
+*Because every batch records its rows, the bad frame turns up in minutes.*
+
+In production, training is one step in a flow:
+
+- Build the training set with Spark Declarative Pipelines.
+- Validate it before any GPU starts.
+- Train on a node of eight GPUs.
+- Evaluate on one GPU.
+
+The platform records each workload's usage and cost, so you can see which runs spend the GPU budget.
+
+MLflow keeps track of all of it, recording every run's parameters, metrics, files and the exact table version it trained on, so you can compare runs side by side. A model that is good enough is registered in the catalog, with the same permissions, auditing and lineage as the fleet's tables. Each version links back to the data it was trained on, and an alias such as champion marks the version that serving should use.
+
+<img src={img10} alt="MLflow code that logs a run's input table version and registers the model, beside a table of three runs trained on frames v12 and the catalog's model versions, with version 3 as champion" />
+*Version 3 of the maneuver model, the champion, links back to version 12 of the frames table.*
+
+The catalog in a multimodal lakehouse governs models and other assets as well as data, and it works with frameworks like MLflow. Training adds the last pieces of the architecture, from native data loaders to distributed checkpoints. One stage remains, evaluating and deploying the model, and that's where the loop closes.
+
+<img src={img11} alt="The series architecture: Land, Mine and Curate checked, Train lit with native data loaders, serverless GPUs, distributed checkpoints and MLflow, and Deploy next, all over one governed copy of the data" />
+*With step 4 built, the GPUs read the one governed copy of the data directly.*
+
+## Up next
+
+[Part 5: Reinforcement learning in simulation](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-reinforcement-learning) picks up the last stage of training. Instead of copying recorded drives, the model drives scenarios in a simulator, a grader scores every attempt, and those attempts become a new kind of data in the same multimodal lakehouse.
+
+- [Part 1: Series introduction](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction)
+- [Part 2: Land and transform](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-land-and-transform)
+- [Part 3: Mine and curate](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate)
+- **Part 4: Train**
+- [Part 5: Reinforcement learning in simulation](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-reinforcement-learning)
+- [Part 6: Deployment](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment)
+
+*Image credits: dashcam frames from the L2D dataset by Yaak (Apache 2.0); lidar sweeps rendered from the Boreas dataset, University of Toronto (CC BY 4.0).*
