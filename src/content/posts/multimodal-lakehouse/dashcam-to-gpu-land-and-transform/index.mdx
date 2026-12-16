@@ -1,0 +1,138 @@
+---
+title: "Land and transform: Turn each day's drives into columns a model can use"
+subtitle: "How the FILE type keeps a fleet's frames out of the row, how the files land, and how AI functions and pipelines turn them into columns."
+date: 2026-12-15
+authors: [john-spencer]
+excerpt: "How the FILE type keeps a fleet's frames out of the row, how the files land, and how AI functions and pipelines turn them into columns."
+tags: [multimodal, lakehouse, parquet, embeddings, declarative-pipelines, data-engineering]
+include: [blog]
+kind: post
+status: preview
+series: from-dashcam-frame-to-gpu
+seriesPart: 2
+video: MWPXIEqUJCM
+---
+
+import img0 from "./p2-21-file-ref.png";
+import img1 from "./p2-22a-push-flow.png";
+import img2 from "./p2-23-fmt-blob.png";
+import img3 from "./p2-23c-onbucket.png";
+import img4 from "./p2-25d-vecimpact.png";
+import img5 from "./p2-26-wide.png";
+import img6 from "./p2-28-medallion.png";
+import img7 from "./p2-29-map1.png";
+
+In [Part 1](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction) of the multimodal lakehouse series, we looked at a self-driving model that hesitates in rare situations and how we want to improve it. In this part, we'll focus on landing those rare training examples in the multimodal lakehouse and transforming the data so we can start experimenting with it. We'll cover:
+
+- How the FILE type stores binary data like dashcam video and lidar sweeps.
+- How files land in the multimodal lakehouse.
+- How to process this unstructured data and transform every frame into an embedding.
+- How to productionize the ETL with declarative pipelines that keep everything up to date as new drives arrive.
+
+This is Part 2 of the series:
+
+- [Part 1: Series introduction](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction)
+- **Part 2: Land and transform**
+- [Part 3: Mine and curate](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate)
+- [Part 4: Train](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-train)
+- [Part 5: Reinforcement learning in simulation](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-reinforcement-learning)
+- [Part 6: Deployment](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment)
+
+## 1. The FILE type: why bytes and rows don't belong in the same column
+
+The first obvious difference in a multimodal lakehouse is the size of the data:
+
+- A row of the car's telemetry: about a kilobyte
+- A frame's embedding: about two kilobytes
+- One dashcam frame: hundreds of kilobytes
+- One lidar sweep: several megabytes
+- One dashcam clip: gigabytes
+
+Store those bytes in a binary column, and every query that touches the table drags them along. Even a scan that only wants the speed and the next turn slows down or runs out of memory.
+
+Now Parquet, Delta and Iceberg have a FILE type, which enables each dashcam image to be stored as a small reference while the large binary sits in a separate file space out of the Parquet files.
+
+Because the table holds only the references, a scan of speed or the next turn never touches an image because the actual bytes of the image aren't necessary and we can benefit from lazy loading.
+
+<img src={img0} alt="A fleet table whose frame FILE column holds references of about 200 bytes, with arrows to dashcam frames and a lidar sweep in a cloud storage bucket, above one FILE value with its location, size, content type and checksum" />
+*The frames stay in cloud storage until a query asks for one.*
+
+## 2. Landing the files: a push, a stream, or files left in place
+
+When the catalog manages the files for you, the FILE column can also be referred to as a BLOB column, and each file lands directly in the table's own storage.
+
+The catalog then governs the row and its file together, and deleting a row makes its file eligible for cleanup.
+
+A file push API can land a frame in one call. The table declares its frame column as a BLOB once, and the team can upload dashcam videos as well as car telemetry:
+
+- The large binary for dashcam videos goes straight to object storage.
+- Within a few seconds, the row is in the table, ready for queries.
+- A key makes the push safe to retry, so a retry gets the first answer back, not a second row.
+
+<img src={img1} alt="A sequence diagram of one push between a depot uploader, the file push API, the table's storage and the fleet's frames table, in which the frame's bytes go straight to storage and a new row lands with its BLOB value, speed and next turn" />
+*The frame's bytes go straight to the table's storage.*
+
+Under the hood, there are three ways to keep a large binary like an image or video:
+
+- Inline, in the row: This suits small values like a camera's calibration settings, a few kilobytes per row, but every read of the column carries the bytes, so the fleet's frames and clips would balloon every file and slow even a scan of speed.
+- Packed into a shared object: Many small files share one object, and each row points at its own range of bytes, with an offset and a size. This makes sense for low-fidelity images.
+- An object of its own: Each file gets its own object. This makes sense for large videos.
+
+Parquet's FILE type has an open definition that can describe all three. The multimodal lakehouse can manage the files for you, as a BLOB column.
+
+<img src={img2} alt="Three panels showing a frame stored inline in the row, three rows pointing at their own ranges of one shared object, and a row pointing at a frame stored as its own object" />
+*Parquet's FILE type can describe a frame stored any of these three ways.*
+
+You can also create FILE columns on files that already sit in cloud storage, such as the years of older drives the team keeps in its own bucket. A streaming table in Spark Declarative Pipelines can help ingest this storage from a bucket and ensure the same file is never ingested twice.
+
+<img src={img3} alt="A cloud storage bucket of older dashcam frames, with a table's FILE column pointing at them where they sit, beside labels for an external FILE and a BLOB in place" />
+*The bytes stay in your bucket, and the catalog governs who can read them.*
+
+## 3. Transformations: an embedding and a scene description for every frame
+
+The next job is transforming the files into columns a model can use. Unstructured data needs much heavier functions than traditional analytics, such as turning each dashcam frame into an embedding, or calling a language model to describe the scene in one line.
+
+One AI function call sends every frame to an image embedding model served on GPUs and writes each embedding beside its frame, so embedding billions of frames becomes one more column in the pipeline.
+
+Parquet's vector type promises that every embedding has exactly the same length, with no missing or invalid numbers, which readers and index builders can trust instead of having to check every row.
+
+This fixed-length layout roughly halves the time of decoding embeddings.
+
+<img src={img4} alt="The workload map lighting up a similarity search, deduplication of every frame's 20 neighbors and a training run, beside a card showing that decoding embeddings costs about half as much" />
+
+After transformations, every frame from our dashcam videos sits in one wide table beside its telemetry, a scene description, the next turn on its route and its embedding.
+
+<img src={img5} alt="A wide table in which each dashcam frame, stored as a BLOB, sits beside its speed, heading, a one-line scene description, the next turn on its route and its embedding" />
+*The frame and everything derived from it now share one row.*
+
+## 4. Productionizing the ETL with declarative pipelines
+
+The pipeline's tables follow the medallion pattern, applied to unstructured data:
+
+- **Bronze:** Holds what landed, the frames and lidar sweeps as BLOB values, beside the raw telemetry.
+- **Silver:** Holds what you derive from them, such as embeddings, scene descriptions and features.
+- **Gold:** Holds the training sets.
+
+The model calls run inside the pipeline as functions, which batch and parallelize them, so you write no thread pools or retry loops.
+
+In the code, one silver table adds an embedding for each new frame, and another adds a scene description.
+
+<img src={img6} alt="Bronze, silver and gold layers for the fleet's frames, lidar sweeps and telemetry, beside pipeline code that defines two silver tables, one with an embedding and one with a scene description per frame" />
+*Each new frame is embedded and described once, as it lands.*
+
+That completes the first step. Files from the fleet land once in the multimodal lakehouse, models turn frames into embeddings and scene descriptions, and a declarative pipeline keeps everything current as new training data arrives.
+
+<img src={img7} alt="The architecture after step 1: fleet drives, simulation and licensed data feed a land-and-transform step built on the FILE type, AI functions and declarative pipelines, over one governed copy of the data" />
+
+## Up next
+
+We will cover [mining the driving data for the examples the model gets wrong and curating the training set](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate). We will describe the model's mistakes in new columns without rewriting the table, find more examples like them, remove near-duplicates and branch the data for each experiment.
+
+- [Part 1: Series introduction](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction)
+- **Part 2: Land and transform**
+- [Part 3: Mine and curate](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate)
+- [Part 4: Train](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-train)
+- [Part 5: Reinforcement learning in simulation](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-reinforcement-learning)
+- [Part 6: Deployment](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment)
+
+*Image credits: dashcam frames from the L2D dataset by Yaak (Apache 2.0); lidar sweeps rendered from the Boreas dataset, University of Toronto (CC BY 4.0).*
