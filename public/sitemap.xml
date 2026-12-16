@@ -152,13 +152,42 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://openlakehouse.io/blog/category/multimodal-lakehouse</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
     <loc>https://openlakehouse.io/blog/category/unity-catalog</loc>
     <changefreq>weekly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment</loc>
+    <lastmod>2026-12-15</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-reinforcement-learning</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-train</loc>
+    <lastmod>2026-12-13</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://openlakehouse.io/blog/iceberg/iceberg-rust-6-sql</loc>
     <lastmod>2026-12-13</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate</loc>
+    <lastmod>2026-12-12</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -169,8 +198,20 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-land-and-transform</loc>
+    <lastmod>2026-12-11</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://openlakehouse.io/blog/iceberg/iceberg-rust-4-scan</loc>
     <lastmod>2026-12-11</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -252,6 +293,11 @@
   </url>
   <url>
     <loc>https://openlakehouse.io/tags/ai-gateway</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/tags/ai-training-data</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url>
@@ -521,7 +567,17 @@
     <priority>0.5</priority>
   </url>
   <url>
+    <loc>https://openlakehouse.io/tags/postgresql</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://openlakehouse.io/tags/pyspark</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/tags/pytorch</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url>
@@ -532,6 +588,11 @@
   </url>
   <url>
     <loc>https://openlakehouse.io/tags/real-time-mode</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/tags/reinforcement-learning</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
   </url>
@@ -681,6 +742,11 @@
     <priority>0.5</priority>
   </url>
   <url>
+    <loc>https://openlakehouse.io/tags/vector-search</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
     <loc>https://openlakehouse.io/tags/vectors</loc>
     <changefreq>weekly</changefreq>
     <priority>0.5</priority>
@@ -763,6 +829,11 @@
   </url>
   <url>
     <loc>https://openlakehouse.io/authors/geir-alstad</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.4</priority>
+  </url>
+  <url>
+    <loc>https://openlakehouse.io/authors/john-spencer</loc>
     <changefreq>monthly</changefreq>
     <priority>0.4</priority>
   </url>
