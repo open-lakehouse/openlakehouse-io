@@ -1,0 +1,204 @@
+---
+title: "Mine and curate examples your model gets wrong and turn them into a training set"
+date: 2026-12-15
+authors: [john-spencer]
+excerpt: "How a self-driving team describes its model's mistakes in new columns, searches billions of frames for more like them and removes near-duplicates on a branch."
+tags: [multimodal, lakehouse, vector-search, parquet, delta-lake, iceberg]
+include: [blog]
+kind: post
+status: preview
+series: from-dashcam-frame-to-gpu
+seriesPart: 3
+video: 2RbZ3lf6BTM
+---
+
+import img0 from "./p3-32-features.png";
+import img1 from "./p3-34-ecu-today.png";
+import img2 from "./p3-36-ecu-with.png";
+import img3 from "./p3-40a-ecuimpact.png";
+import img4 from "./p3-40b-hunt.png";
+import img5 from "./p3-44f-fmt-secondary.png";
+import img6 from "./p3-41-search.png";
+import img7 from "./p3-44i-idximpact.png";
+import img8 from "./p3-47-idle.png";
+import img9 from "./p3-44k-timelook.jpg";
+import img10 from "./p3-52b-dev-loop.png";
+import img11 from "./p3-57-lineage.png";
+import img12 from "./p3-58-map3.png";
+
+In Part 2, we showed how each car's drives land in the multimodal lakehouse: every image frame sits in a FILE column alongside its embedding and scene description, with declarative pipelines keeping everything up to date.
+
+In Part 3, we'll use those columns to find more cases your model gets wrong - like turning left on red - and curate them into a training set. We will cover how to:
+
+- Add feature columns that describe where the model fails
+- Search for similar examples across your dataset
+- Remove near-duplicates to keep the data clean
+- Branch data like code, keeping every experiment isolated and every training set reproducible
+
+This is part 3 of our six-part series on the multimodal lakehouse:
+
+- [Part 1: Series introduction](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction)
+- [Part 2: Land and transform](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-land-and-transform)
+- **Part 3: Mine and curate**
+- [Part 4: Train](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-train)
+- [Part 5: Reinforcement learning in simulation](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-reinforcement-learning)
+- [Part 6: Deployment](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment)
+
+## 1. Mining for examples to improve on in post-training
+
+In this case, mining means finding the situations your driving model struggles with. Suppose your incident reports flag a handful of episodes with one such edge case: a car waiting at a red light on a one-way street before turning left onto another.
+
+To find every frame like it, you need columns that don't exist yet - so you add them one at a time:
+
+- From telemetry: Window functions look across neighboring rows of the same drive to determine whether the car is stopped and how its heading changes over the next three seconds. That gives you the training label: straight, left, right, or stopped.
+- From a vision model: The state of the traffic light.
+- From map data: Whether the street is one-way.
+
+<img src={img0} alt="Python code that derives three columns from the fleet's telemetry with window functions, beside the frames table with its five new columns highlighted" />
+*Five new columns, three of them computed from telemetry, describe the left turn on red.*
+
+Adding a new column has been expensive in the past, but now Parquet supports efficient column updates - which add a new column as a sidecar file without rewriting the data, so you can quickly see each frame's reference, speed, embedding and label.
+
+<img src={img1} alt="Two copies of the fleet table, where adding a frame_embedding_v2 column discards the old files and rewrites every row with all of its columns" />
+*Without column updates, one new embedding column copies every existing value into new files.*
+
+What this means under the hood is that a row in Parquet can span more than one file, so adding a column adds a file next to the existing ones, and only the new column is written.
+
+Updating a new feature column can be done two ways:
+
+- Copy-on-write: Rewrite the file with the change applied.
+  - Pro: Reads stay simple.
+  - Con: The cost of a write grows with the size of the file rather than the size of the change.
+- Merge-on-read: Write a small side file that describes the change, and let readers combine the two.
+  - Pro: Writes are cheap.
+  - Con: Every read does a little more work until the files are compacted.
+
+That's why merge-on-read works best with compaction at the right time, so performance stays optimized.
+
+<img src={img2} alt="The fleet table with its existing columns untouched, beside new column files that hold only frame_embedding_v2 and a card for compaction later" />
+*Only the new embeddings are written, and everything else stays where it is.*
+
+File formats outside of Parquet have built something similar using concepts like "two-dimensional storage", where a range of rows can span several files that each hold some of the columns, so the new embeddings go in new files and the files that hold the frames are never touched. It's effectively the same approach Delta and Iceberg take with Parquet.
+
+The benefits are clear: On a 50 GB table of 6 million rows by 1,000 columns, backfilling one column takes 15 minutes as a rewrite and 88 seconds with column updates, about 10 times faster with minimal impact on reads.
+
+This means researchers using the multimodal lakehouse can create more features and mine more examples without worrying about latency.
+
+So far, we've only focused on read latency in this series. Column updates are a great example of how to optimize both reads and writes.
+
+<img src={img3} alt="The workload map of reads by data touched and time to an answer, with a writes strip marking a new column for every row and a 15-minute versus 88-second backfill" />
+*Column updates make each new feature, label or embedding model about 10 times faster to add.*
+
+## 2. Searching for more examples the model gets wrong
+
+These new columns let you narrow billions of frames down to the right candidates: the car is stopped, the light is red, the street is one-way, and the route turns left next.
+
+Even then, structured columns can't tell you which candidates actually *look* like the frame in the incident report - with the same kind of intersection and traffic conditions. For that, you need embeddings and a search that compares them.
+
+<img src={img4} alt="The frame from the incident report beside a funnel from every frame in the fleet table, to candidates from the feature columns, to frames that look like it" />
+*Feature columns narrow billions of frames to candidates, and embeddings find the look-alikes.*
+
+Each question calls for its own kind of query:
+
+- How often does this happen? A count by city
+- Which frames look like the reported one? A similarity search
+
+The first question - how many drives last week stopped at a red light before a left turn in each city - fits squarely into core analytic workloads: a scan and an aggregate. With the binary stored outside the data files in a FILE column, the engine can handle this efficiently, using the table's primary index to skip files based on column statistics whenever you filter on those indexed columns.
+
+The second question - Which frames look like the reported one? - is different. To find frames semantically similar to the reported incident, you first need to look up that specific frame by its ID.
+
+Because frame IDs are random tokens scattered across every file, the primary index can't help. This is where a secondary index comes in: stored in the multimodal lakehouse catalog right beside the table, it lets the engine locate specific frames immediately. The speedup is dramatic—on an 86-billion-row table, a secondary index makes a single-row lookup about 50 times faster while reading roughly 140 times less data.
+
+<img src={img5} alt="A table laid out by capture date and city that skips files by their statistics, beside a secondary index on frame_id that sends a lookup to the one file that can hold it" />
+*A secondary index does for a random frame ID what the table's layout does for dates and cities.*
+
+With that frame in hand, you ask for the 50 frames most like it among slow cars on one-way streets with a left turn coming up. This is where a nearest-neighbor join can run the similarity search, reading only the vectors and filter columns.
+
+<img src={img6} alt="A nearest-neighbor query in Python beside the query frame, with six dashcam frames that look like it, returned from the BLOB column" />
+*The hits share the reported frame's kind of intersection and traffic, which no feature column captures.*
+
+As the table grows, the search can continue leaning on the vector index, which sorts the embeddings into groups of similar vectors:
+
+- Exact search, without the index: Compares the reported frame's embedding with every candidate, so the work grows with the table.
+- Approximate search, with the index: Compares only the vectors in the closest groups, so it finds the closest matches without checking every row.
+
+On billion-vector datasets, large batch searches run more than 20 times faster with the index. Some file formats keep their indexes inside the table, whereas a scalable approach integrates the index with the catalog, so that as new drives land every day, the multimodal lakehouse index can adapt performantly.
+
+Back on the workload map, the indexes help the selective questions most:
+
+- one frame by its ID, the first step of every search;
+- the similarity search, which reads fewer files and pages;
+- the biggest batch searches, such as every frame's 20 neighbors.
+
+Scans that read every row don't need an index at all, which is why the catalog can intelligently create indexes only where queries need them.
+
+<img src={img7} alt="The workload map with three reads highlighted: one frame by its ID, 50 frames like the one the model got wrong, and every frame's 20 neighbors" />
+*Green marks the questions the indexes speed up the most.*
+
+## 3. Curation: removing near-duplicates so each moment counts once
+
+Now we need to remove near-duplicates because a car waiting at a stoplight for even a few seconds can produce dozens of almost identical frames.
+
+If we don't deduplicate, we will teach the model that stopping is the most common thing a car does. In a way, removing them normalizes the data for time: each distinct moment should count about once, however long the car sat in it.
+
+<img src={img8} alt="Two rows of nearly identical dashcam frames above a bar chart where STOPPED far outnumbers STRAIGHT, LEFT and RIGHT" />
+*Every wait at a light adds near-copies, and the labels tilt toward STOPPED.*
+
+It's the same NEAREST BY search you used while mining, in a different shape:
+
+- Mining: The 50 frames nearest one reported frame, a selective search that reads a few pages and a handful of images.
+- Curation: Every frame's own 20 nearest neighbors, a vector join over the whole table that reads every embedding, so it behaves like a scan.
+
+That join is the large batch search where a vector index pays off most, and it reads only the embeddings. Next, you pick a similarity threshold by looking at pairs of frames just above and below it, and each group of frames within it becomes a single frame.
+
+One underestimated improvement to a researcher's workstream is a good visual surface, which matters as much as the storage under it: a researcher's attention is the scarcest thing on the team, and seeing a moment in a second keeps them on the problem.
+
+<img src={img9} alt="Drive atx_017 at 12.4 seconds: front, left and right camera views, a lidar sweep, and the telemetry showing a speed of 0.0, a red light and a left turn next" />
+
+## 4. Branching the data like code, so every experiment stays isolated
+
+Now that we have mined and curated the data for training, we need to support many experiments run on the same driving data at once. I might be looking into this left-turn-on-red behavior, while another experiment I have going focuses on driving in the snow. Each agent builds a training set of its own, so each needs a branch of the data to mine and curate in, the way engineers keep software changes in a branch of the code. And importantly I want every training run to be reproducible later.
+
+Software already has a clear loop for this, and data needs the same one:
+
+- Branch the code and the data together.
+- Change them: the stricter threshold on the code branch, the new embedding column on the data branch.
+- Validate them with data checks and model checks.
+- Promote both, and only then.
+
+Until then, nothing on the branch touches what training reads, so an experiment is simply a code branch plus a data branch.
+
+<img src={img10} alt="A five-step loop from spotting a need to promoting, with a code branch and a data branch changed and validated side by side" />
+
+Two ideas make that loop work:
+
+- Version: A point on one line of history. Every commit to a Delta table creates one, and MLflow records which one each run used, so a version pins down what a run saw.
+- Branch: A second line of history you can write to, without touching the main line or copying the data.
+
+What's important in the multimodal lakehouse is that branches aren't limited to one table at a time: they're supported by the catalog, so they can encompass a whole set of assets - multiple tables, volumes, etc. Here's how one works across the self-driving training set tables:
+
+- **Create:** A branch copies metadata rather than data, so it takes seconds, where a full copy of a large table takes many minutes.
+- **Work:** Every read and write lands in the branch, including the new embedding column and the recomputed duplicate groups.
+- **Promote:** Anyone who can read main can write in a branch, but only someone who can write to main can promote it, by moving main forward to the branch's latest version, called a fast-forward.
+- **Reproduce:** With each run's version recorded, you can go back to exactly the data a model learned from, as long as the branch is kept.
+
+Over time, the table's history becomes a map of the work. The nightly pipeline writes each day's drives on a branch and promotes only what passes its checks, so a batch from cameras with a firmware bug never reaches training. Every experiment, an engineer's or an agent's, runs in its own branch, and when one model wins, its branch is fast-forwarded into main and the rest are dropped.
+
+<img src={img11} alt="The history of the training table, with checked daily versions on main and three experiment branches whose runs are scored, one promoted and two dropped" />
+*Daily drives reach main only after their checks pass, and experiments reach it only when they win.*
+
+<img src={img12} alt="The architecture after three steps, with land, mine and curate built on one governed copy of the data and the vector index and table branching added in curation" />
+*Mining and curation add five building blocks, all on one governed copy of the data.*
+
+## Up next
+
+Now we have a training set that is ready for training. In [Part 4: Train](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-train), we will go into details on training the driving model.
+
+- [Part 1: Series introduction](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction)
+- [Part 2: Land and transform](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-land-and-transform)
+- **Part 3: Mine and curate**
+- [Part 4: Train](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-train)
+- [Part 5: Reinforcement learning in simulation](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-reinforcement-learning)
+- [Part 6: Deployment](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment)
+
+*Image credits: dashcam frames from the L2D dataset by Yaak (Apache 2.0); lidar sweeps rendered from the Boreas dataset, University of Toronto (CC BY 4.0).*
