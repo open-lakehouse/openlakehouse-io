@@ -131,13 +131,20 @@ full text of every article is mirrored in /llms-full.txt.
 - [Apache Spark posts](https://openlakehouse.io/blog/category/apache-spark)
 - [Delta Lake posts](https://openlakehouse.io/blog/category/delta-lake)
 - [Iceberg posts](https://openlakehouse.io/blog/category/iceberg)
+- [Multimodal Lakehouse posts](https://openlakehouse.io/blog/category/multimodal-lakehouse)
 - [Unity Catalog posts](https://openlakehouse.io/blog/category/unity-catalog)
 
 ## Blog posts
+- [Deployment: Ship the model and keep the flywheel turning](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment): How the new model reaches the fleet, how every drive feeds the next training set, and how one governed copy keeps that loop fast and safe.
+- [Reinforcement learning in simulation: Train on fresh attempts without a second copy of the data](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-reinforcement-learning): How a driving model learns by practicing in a simulator, and how every scored attempt reaches one governed table while the trainer is still reading.
+- [Train: Keep every GPU fed, straight from the table](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-train): What a trainer needs from its data, how Parquet can be written for lookups, and how a driving model trains on GPUs straight from the table.
 - [Querying Iceberg with SQL from Rust](https://openlakehouse.io/blog/iceberg/iceberg-rust-6-sql): SQL through Apache DataFusion doesn't open a new path to an Iceberg table: iceberg-datafusion turns each query into iceberg-rust's own scan planning and each INSERT INTO into the same fast_append commit, so DataFusion plans the query and iceberg-rust still plans the files.
+- [Mine and curate examples your model gets wrong and turn them into a training set](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate): How a self-driving team describes its model's mistakes in new columns, searches billions of frames for more like them and removes near-duplicates on a branch.
 - [Time Travel with Iceberg Rust](https://openlakehouse.io/blog/iceberg/iceberg-rust-5-time-travel): Every Iceberg snapshot is a complete table, so time travel in iceberg-rust just picks an older one: a single loadTable brings the whole snapshot history, and reading the past touches only the files that snapshot lists.
 - [Assembling the VARIANT Workbench](https://geiralstad.substack.com/p/assembling-the-variant-workbench): Part 2 of a series on VARIANT in Spark 4.3: one toolchain (uv, Spark Connect, strict typing) and one notebook contract that run the same code locally and on Databricks, then JSON and XML into VARIANT with an unknown schema.
+- [Land and transform: Turn each day's drives into columns a model can use](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-land-and-transform): How the FILE type keeps a fleet's frames out of the row, how the files land, and how AI functions and pipelines turn them into columns.
 - [Scanning an Iceberg Table from Rust](https://openlakehouse.io/blog/iceberg/iceberg-rust-4-scan): An iceberg-rust scan decides which files to read before it opens any of them: the manifests list every data file with per-column bounds and null counts keyed by field ID, so planning runs on metadata alone, and only the files that might match are read.
+- [Series introduction: Train better models, faster with the multimodal lakehouse](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction): How a self-driving model improves in a loop, why teams copy its data for every step today, and what one lakehouse table must do to serve them all.
 - [Writing to an Iceberg Table from Rust](https://openlakehouse.io/blog/iceberg/iceberg-rust-3-append): An iceberg-rust append writes invisible files first, then asks Unity Catalog to swap one pointer on the condition that nobody moved it, and every byte goes out under a short-lived credential scoped to that one table.
 - [Creating an Iceberg Table from Rust](https://openlakehouse.io/blog/iceberg/iceberg-rust-2-create-table): Creating an Iceberg table from iceberg-rust sends Unity Catalog a schema and little else: the catalog decides where the table lives, writes its first metadata.json, and owns its field IDs, the numbers that, unlike names and positions, are each column's identity.
 - [Connecting Iceberg Rust to Unity Catalog](https://openlakehouse.io/blog/iceberg/iceberg-rust-1-connect): Connecting iceberg-rust to Unity Catalog takes a handful of properties, and each one shows how the Iceberg REST protocol splits the work: the catalog tracks which tables exist and where their metadata is, and object storage holds every byte.
@@ -196,6 +203,7 @@ full text of every article is mirrored in /llms-full.txt.
 - [Benjamin Mathew](https://openlakehouse.io/authors/benjamin-mathew)
 - [Daniel Tenedorio](https://openlakehouse.io/authors/daniel-tenedorio)
 - [Geir Alstad](https://openlakehouse.io/authors/geir-alstad)
+- [John Spencer](https://openlakehouse.io/authors/john-spencer)
 - [Kseniia Sumarokova](https://openlakehouse.io/authors/kseniia-sumarokova)
 - [Lisa N. Cao](https://openlakehouse.io/authors/lisa-cao)
 - [Melvyn Peignon](https://openlakehouse.io/authors/melvyn-peignon)

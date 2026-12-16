@@ -6,7 +6,52 @@
     <description>Release notes, tutorials, and deep dives on Delta Lake, Apache Iceberg, Unity Catalog, MLflow, and Apache Spark.</description>
     <language>en</language>
     <atom:link href="https://openlakehouse.io/feed.xml" rel="self" type="application/rss+xml" />
-    <lastBuildDate>Sun, 13 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <lastBuildDate>Tue, 15 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <item>
+      <title>Deployment: Ship the model and keep the flywheel turning</title>
+      <link>https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment</guid>
+      <pubDate>Tue, 15 Dec 2026 00:00:00 GMT</pubDate>
+      <description>How the new model reaches the fleet, how every drive feeds the next training set, and how one governed copy keeps that loop fast and safe.</description>
+      <dc:creator>John Spencer</dc:creator>
+      <category>Multimodal Lakehouse</category>
+      <category>multimodal</category>
+      <category>lakehouse</category>
+      <category>ai-training-data</category>
+      <category>agents</category>
+      <category>governance</category>
+      <category>iceberg</category>
+    </item>
+    <item>
+      <title>Reinforcement learning in simulation: Train on fresh attempts without a second copy of the data</title>
+      <link>https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-reinforcement-learning</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-reinforcement-learning</guid>
+      <pubDate>Mon, 14 Dec 2026 00:00:00 GMT</pubDate>
+      <description>How a driving model learns by practicing in a simulator, and how every scored attempt reaches one governed table while the trainer is still reading.</description>
+      <dc:creator>John Spencer</dc:creator>
+      <category>Multimodal Lakehouse</category>
+      <category>multimodal</category>
+      <category>lakehouse</category>
+      <category>reinforcement-learning</category>
+      <category>streaming</category>
+      <category>postgresql</category>
+      <category>mlflow</category>
+    </item>
+    <item>
+      <title>Train: Keep every GPU fed, straight from the table</title>
+      <link>https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-train</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-train</guid>
+      <pubDate>Sun, 13 Dec 2026 00:00:00 GMT</pubDate>
+      <description>What a trainer needs from its data, how Parquet can be written for lookups, and how a driving model trains on GPUs straight from the table.</description>
+      <dc:creator>John Spencer</dc:creator>
+      <category>Multimodal Lakehouse</category>
+      <category>multimodal</category>
+      <category>lakehouse</category>
+      <category>ai-training-data</category>
+      <category>parquet</category>
+      <category>pytorch</category>
+      <category>mlflow</category>
+    </item>
     <item>
       <title>Querying Iceberg with SQL from Rust</title>
       <link>https://openlakehouse.io/blog/iceberg/iceberg-rust-6-sql</link>
@@ -21,6 +66,21 @@
       <category>apache-datafusion</category>
       <category>unity-catalog</category>
       <category>sql</category>
+    </item>
+    <item>
+      <title>Mine and curate examples your model gets wrong and turn them into a training set</title>
+      <link>https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-mine-and-curate</guid>
+      <pubDate>Sat, 12 Dec 2026 00:00:00 GMT</pubDate>
+      <description>How a self-driving team describes its model&apos;s mistakes in new columns, searches billions of frames for more like them and removes near-duplicates on a branch.</description>
+      <dc:creator>John Spencer</dc:creator>
+      <category>Multimodal Lakehouse</category>
+      <category>multimodal</category>
+      <category>lakehouse</category>
+      <category>vector-search</category>
+      <category>parquet</category>
+      <category>delta-lake</category>
+      <category>iceberg</category>
     </item>
     <item>
       <title>Time Travel with Iceberg Rust</title>
@@ -53,6 +113,21 @@
       <category>semi-structured-data</category>
     </item>
     <item>
+      <title>Land and transform: Turn each day&apos;s drives into columns a model can use</title>
+      <link>https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-land-and-transform</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-land-and-transform</guid>
+      <pubDate>Fri, 11 Dec 2026 00:00:00 GMT</pubDate>
+      <description>How the FILE type keeps a fleet&apos;s frames out of the row, how the files land, and how AI functions and pipelines turn them into columns.</description>
+      <dc:creator>John Spencer</dc:creator>
+      <category>Multimodal Lakehouse</category>
+      <category>multimodal</category>
+      <category>lakehouse</category>
+      <category>parquet</category>
+      <category>embeddings</category>
+      <category>declarative-pipelines</category>
+      <category>data-engineering</category>
+    </item>
+    <item>
       <title>Scanning an Iceberg Table from Rust</title>
       <link>https://openlakehouse.io/blog/iceberg/iceberg-rust-4-scan</link>
       <guid isPermaLink="false">https://openlakehouse.io/blog/iceberg/iceberg-rust-4-scan</guid>
@@ -65,6 +140,21 @@
       <category>iceberg-rust</category>
       <category>unity-catalog</category>
       <category>scan-planning</category>
+    </item>
+    <item>
+      <title>Series introduction: Train better models, faster with the multimodal lakehouse</title>
+      <link>https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-series-introduction</guid>
+      <pubDate>Thu, 10 Dec 2026 00:00:00 GMT</pubDate>
+      <description>How a self-driving model improves in a loop, why teams copy its data for every step today, and what one lakehouse table must do to serve them all.</description>
+      <dc:creator>John Spencer</dc:creator>
+      <category>Multimodal Lakehouse</category>
+      <category>multimodal</category>
+      <category>lakehouse</category>
+      <category>ai-training-data</category>
+      <category>parquet</category>
+      <category>delta-lake</category>
+      <category>iceberg</category>
     </item>
     <item>
       <title>Writing to an Iceberg Table from Rust</title>
