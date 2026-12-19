@@ -1,0 +1,140 @@
+---
+title: "Are materialized views in Apache Spark Declarative Pipelines incremental?"
+date: 2026-12-17
+authors: [lisa-cao]
+excerpt: "No. In Apache Spark 4.1 to 4.3, Apache Spark Declarative Pipelines (SDP) truncates and recomputes each materialized view on every run. Streaming tables do the incremental work. Limits, evidence and workarounds."
+tags: [apache-spark, declarative-pipelines, materialized-views, apache-iceberg, batch-processing]
+include: [blog]
+kind: post
+---
+
+import img0 from "./mv-vs-streaming-table.png";
+
+**Short answer:** no. Open-source Apache Spark Declarative Pipelines (SDP) on Apache Spark 4.1 to 4.3 does not refresh a materialized view incrementally. Each pipeline run empties the view with `TRUNCATE TABLE`. Then the run writes the full result of the query again. Streaming tables do the incremental batch work. Each run reads only the new input since the previous run, then stops.
+
+> Last verified: 2026-12-17 against the Apache Spark 4.3.0 and 4.1.4 source. The examples ran on Spark 4.1.4 with Apache Iceberg 1.12.0 (`iceberg-spark-runtime-4.1_2.13:1.12.0`). Spark 4.1 is the newest Spark line with an Iceberg runtime. Each JIRA status on this page is from 2026-12-19.
+
+<img src={img0} alt="Each Apache Spark Declarative Pipelines (SDP) run truncates a materialized view and writes all rows of its query again. A streaming table appends only the new input" />
+
+## Which datasets are recomputed on each run?
+
+Each run recomputes every materialized view that it refreshes. A default run refreshes all of them. Streaming tables get incremental updates, except on a full refresh. The 4.3.0 source has this rule in one condition. Only a streaming table gets an incremental update, and only when the run is not a full refresh ([`DatasetManager.scala`](https://github.com/apache/spark/blob/v4.3.0/sql/pipelines/src/main/scala/org/apache/spark/sql/pipelines/graph/DatasetManager.scala#L355-L364)). The run truncates all other existing tables before it writes them.
+
+| Dataset | Default run (`spark-pipelines run`) | `--refresh <datasets>` | `--full-refresh <datasets>` |
+|---|---|---|---|
+| **Streaming table** | Appends the input that is new since the last checkpoint | Same as the default run | Truncates the table, resets its checkpoints and reads the source again from the start |
+| **Materialized view** | Truncates the table and writes the full query result | Same: truncate and full recompute | Same: truncate and full recompute |
+| **Auto CDC target** (Spark 4.2+) | Merges the new change events by key | Same as the default run | Truncates the target and drops its internal state table, then applies the change feed from the start |
+| **Streaming table with `pipelines.reset.allowed` set to `false`** | Appends new input | Same as the default run | Skips the full refresh and does an incremental refresh |
+
+The [SDP programming guide](https://spark.apache.org/docs/4.3.0/declarative-pipelines-programming-guide.html) describes the `--refresh`, `--full-refresh` and `--full-refresh-all` options. The guide says that `--refresh` updates datasets "without clearing existing data". This statement is correct only for streaming tables. A materialized view gets a truncate on each run. The source reads the `pipelines.reset.allowed` table property in [`PipelinesTableProperties.scala`](https://github.com/apache/spark/blob/v4.3.0/sql/pipelines/src/main/scala/org/apache/spark/sql/pipelines/graph/PipelinesTableProperties.scala#L37-L38). The programming guide does not show this property.
+
+## What happens to a materialized view during a run?
+
+The run truncates the table. Then it appends the full query result. The write is a batch `DataFrameWriter` with `mode("append")` and `saveAsTable` ([`FlowExecution.scala`](https://github.com/apache/spark/blob/v4.3.0/sql/pipelines/src/main/scala/org/apache/spark/sql/pipelines/graph/FlowExecution.scala#L252-L288)). Thus the write has no change detection, no merge and no partition-level replace. Spark 4.1.4 uses the same logic ([`DatasetManager.scala` at v4.1.4](https://github.com/apache/spark/blob/v4.1.4/sql/pipelines/src/main/scala/org/apache/spark/sql/pipelines/graph/DatasetManager.scala#L301-L303)).
+
+The test ran this materialized view two times on Spark 4.1.4. Between the runs, the test added one new source row:
+
+```python
+# transformations/orders_clean.py
+from pyspark import pipelines as dp
+from pyspark.sql import DataFrame, SparkSession
+
+spark = SparkSession.active()
+
+@dp.materialized_view
+def orders_clean() -> DataFrame:
+    return spark.read.table("demo.raw.orders").where("amount > 0")
+```
+
+After the second run, the Iceberg snapshot history of the view shows the truncate and the full rewrite:
+
+```sql
+-- Snapshot history of the view
+SELECT operation, summary['added-records'], summary['deleted-records']
+FROM demo.sdp.orders_clean.snapshots
+ORDER BY committed_at;
+```
+
+```text
+append  2     NULL
+delete  NULL  2
+append  3     NULL
+```
+
+Run 1 wrote 2 rows. Run 2 deleted these 2 rows. Then it wrote 3 rows: the 2 old rows again and the new row.
+
+## How does SDP process only new data in a batch pipeline?
+
+Streaming tables do the incremental work. The `spark-pipelines run` command starts each streaming flow with `Trigger.AvailableNow` ([`TriggeredGraphExecution.scala`](https://github.com/apache/spark/blob/v4.3.0/sql/pipelines/src/main/scala/org/apache/spark/sql/pipelines/graph/TriggeredGraphExecution.scala#L77)). The flow reads all input records that arrived after its last checkpoint. It writes these records, then it stops. The checkpoints are in the `storage` path of the pipeline spec. Thus each run of a pipeline is an incremental batch job for its streaming tables.
+
+To define a streaming table in Python, use `@dp.table` or `dp.create_streaming_table` over a `spark.readStream` read. In SQL, use `CREATE STREAMING TABLE`. The [programming guide](https://spark.apache.org/docs/4.3.0/declarative-pipelines-programming-guide.html) lists Apache Kafka, Amazon Kinesis, Google Pub/Sub and Azure Event Hubs as sources. Released versions have known bugs in these patterns:
+
+- Read from a message bus such as Kafka, and avoid file-path streaming reads inside pipeline functions.
+- A streaming table that reads a materialized view in the same pipeline gets a full copy of the view on each run. Each run rewrites the view ([SPARK-62025](https://issues.apache.org/jira/browse/SPARK-62025), open).
+- Two append flows into one streaming table in a file format such as Parquet can lose rows without an error ([SPARK-62473](https://issues.apache.org/jira/browse/SPARK-62473), open).
+
+## When is a full recompute acceptable?
+
+The cost of a full recompute increases with the size of the source, not with the size of the change. A full recompute is satisfactory for tables with a cheap rebuild. Examples are lookup tables, dimensions, and cleaned or joined tables over sources of medium size. It is not satisfactory for a large fact table with small daily changes.
+
+The truncate-then-append write has two side effects:
+
+- The truncate and the append are two different commits, as the snapshot history shows. A query between the two commits can see an empty table.
+- On Iceberg, each truncate adds a delete snapshot to the table. A downstream streaming read of that table can fail with `Cannot process delete snapshot`. [SPARK-62029](https://issues.apache.org/jira/browse/SPARK-62029) (open) reports this failure after a full refresh of the pipeline.
+
+## How do dbt and Databricks handle the same case?
+
+Both have incremental batch models that open-source SDP does not have. With the dbt-spark adapter, dbt incremental models have four strategies ([dbt Spark configurations](https://docs.getdbt.com/reference/resource-configs/spark-configs)):
+
+- `append`
+- `insert_overwrite`
+- `merge`, for Delta, Iceberg and Hudi tables
+- `microbatch`, which processes a selected time range again ([dbt microbatch](https://docs.getdbt.com/docs/build/incremental-microbatch))
+
+dbt-spark offers `insert_overwrite` and `microbatch` strategies for incremental batch models ([dbt Spark configurations](https://docs.getdbt.com/reference/resource-configs/spark-configs), checked 2026-12-17). Open-source SDP 4.3 has no `INSERT OVERWRITE` flow.
+
+On Databricks, Lakeflow Spark Declarative Pipelines can refresh a materialized view incrementally. It recomputes only the results that source changes affect. It needs serverless compute ([Databricks documentation](https://docs.databricks.com/aws/en/optimizations/incremental-refresh)). It is not in Apache Spark. Thus, a statement about incremental materialized views can be true for Databricks and false for Apache Spark.
+
+## What are the workarounds in open-source SDP?
+
+The workarounds move the incremental work out of materialized views:
+
+1. Put large, append-only data in streaming tables. Streaming tables process only new input.
+2. Use materialized views only for tables with a cheap full rebuild.
+3. For keyed updates and deletes, use Auto CDC into a streaming table (Spark 4.2+). The target format must support row-level operations. Apache Iceberg has no runtime for Spark 4.2 or 4.3. Thus, Auto CDC cannot write to Iceberg tables at this time.
+4. For partition overwrites, range rewrites and one-time backfills, run a Spark SQL job on an Iceberg table outside the pipeline. Then read that table from the pipeline. Refer to [How do merges, overwrites and backfills work in Apache Spark Declarative Pipelines?](https://openlakehouse.io/blog/apache-spark/sdp-merges-overwrites-backfills).
+
+## Which known issues affect reruns?
+
+A rerun can write no rows when a flow reads another pipeline dataset through an eagerly analyzed operator. Such operators are `withColumn`, `withColumnRenamed`, `na.fill`, `na.drop` and `withWatermark`. After the first run, the flow loses its dependency on the upstream dataset. The run still shows success. [SPARK-62332](https://issues.apache.org/jira/browse/SPARK-62332) has a fix for a future Spark release (fix version 4.5.0). Every released version, up to Spark 4.3.0, still has this bug.
+
+CAUTION: On a read of another pipeline dataset, use only operators such as `where` and `select`. Examine the output after the second run, not only after the first run.
+
+For a clean rerun, use an empty directory and remove its `spark-warehouse/` and `storage/` directories first.
+
+On Spark 4.1.4, put the Iceberg catalog keys in the `configuration` block of the pipeline spec. Examples are `spark.sql.catalog.demo.type` and `spark.sql.catalog.demo.warehouse`. Keys that you give only as `--conf` options do not get to the pipeline session.
+
+## Frequently asked questions
+
+**Does SDP support incremental refresh of materialized views in Apache Spark?**
+
+No. In Apache Spark 4.1 to 4.3, each run truncates a materialized view and writes its full query result again. Incremental refresh of materialized views is a Databricks feature on serverless compute.
+
+**What is the difference between `--refresh` and `--full-refresh` for a materialized view?**
+
+There is no difference in the result. Both options truncate and recompute the view. The difference applies to streaming tables, where `--full-refresh` also clears the data and checkpoints.
+
+**How can an SDP pipeline process only new data?**
+
+Use a streaming table over a streaming source. Each `spark-pipelines run` reads the new input since the last checkpoint and stops.
+
+**Can a streaming table read from a materialized view in the same pipeline?**
+
+Not safely in released versions. Each run rewrites the view, so the streaming table gets all rows again ([SPARK-62025](https://issues.apache.org/jira/browse/SPARK-62025)).
+
+## See also
+
+- [How do merges, overwrites and backfills work in Apache Spark Declarative Pipelines?](https://openlakehouse.io/blog/apache-spark/sdp-merges-overwrites-backfills)
+- [Spark Declarative Pipelines with Apache Iceberg](https://wiki.openlakehouse.io/wiki/Spark_Declarative_Pipelines_with_Apache_Iceberg) (wiki)
+- [Spark Declarative Pipelines programming guide (Spark 4.3.0)](https://spark.apache.org/docs/4.3.0/declarative-pipelines-programming-guide.html)
