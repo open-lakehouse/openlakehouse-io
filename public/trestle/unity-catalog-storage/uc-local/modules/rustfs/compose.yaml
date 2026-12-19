@@ -1,0 +1,54 @@
+# RustFS (S3 + STS) + one-shot bucket init (+ STS policy shim when emulating AWS)
+services:
+  rustfs:
+    image: rustfs/rustfs:1.0.6
+    restart: unless-stopped
+    env_file:
+      - path: ./modules/rustfs/.env/rustfs.env
+        format: raw
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: ":9000"
+      # Lets RustFS parse virtual-hosted requests (<bucket>.<domain>); any other host is
+      # path-style. Emulating AWS: the AWS hostnames the gateway answers, and
+      # <bucket>.localhost:<port> from host-side clients on the store's dedicated listener. As
+      # itself: its one endpoint, `s3.<label>.localhost:<port>` (RustFS refuses overlapping
+      # domains, so not `localhost:<port>` too).
+      RUSTFS_SERVER_DOMAINS: s3.uc-local.localhost:9000
+    expose:
+      - "9000"
+    networks:
+      default:
+        # The store's one endpoint, which the host resolves too (`*.localhost` is loopback).
+        aliases:
+          - s3.uc-local.localhost
+    ports:
+      - "9000:9000"
+    volumes:
+      # A named volume rather than a `DATA_ROOT` bind mount: RustFS runs as a non-root user,
+      # which can't write a root-owned host directory on Linux.
+      - rustfs-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null http://localhost:9000/ || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  rustfs-init:
+    image: amazon/aws-cli:latest
+    restart: on-failure
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    env_file:
+      - path: ./modules/rustfs/.env/rustfs.env
+        format: raw
+    entrypoint:
+      - "sh"
+      - "-c"
+      - |
+        aws --endpoint-url http://rustfs:9000 s3 mb s3://unity 2>&1 || aws --endpoint-url http://rustfs:9000 s3 ls s3://unity;
+        echo "Buckets ready.";
+
+volumes:
+  rustfs-data:

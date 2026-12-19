@@ -1,0 +1,81 @@
+# Unity Catalog
+services:
+  # One-shot: set up or upgrade the metadata schema, then exit. From UC 0.8 the server never
+  # changes its schema and refuses to start on a database that isn't at its release's version.
+  # `--upgrade-schema` is a no-op on an up-to-date database, so this runs on every `up`. The
+  # database gate is planner-injected.
+  unitycatalog-schema:
+    image: unitycatalog/unitycatalog:v0.8.0
+    init: true
+    restart: "no"
+    command: ["./bin/start-uc-server", "--upgrade-schema"]
+    depends_on:
+      db:
+        condition: service_healthy
+      rustfs-init:
+        condition: service_completed_successfully
+    secrets:
+      - source: unitycatalog_server_properties
+        target: /home/unitycatalog/etc/conf/server.properties
+      - source: unitycatalog_hibernate_properties
+        target: /home/unitycatalog/etc/conf/hibernate.properties
+
+  unitycatalog:
+    container_name: unitycatalog
+    image: unitycatalog/unitycatalog:v0.8.0
+    # The server ignores SIGTERM as PID 1.
+    init: true
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      rustfs-init:
+        condition: service_completed_successfully
+      unitycatalog-schema:
+        condition: service_completed_successfully
+    secrets:
+      - source: unitycatalog_server_properties
+        target: /home/unitycatalog/etc/conf/server.properties
+      # Points the metadata store at the relational_db provider instead of the built-in H2.
+      - source: unitycatalog_hibernate_properties
+        target: /home/unitycatalog/etc/conf/hibernate.properties
+    environment:
+      # Seals the storage credentials' secrets UC stores (32 random bytes, base64). Passed
+      # through from the process that starts the stack, never written here.
+      UC_SERVER_CREDENTIAL_ENCRYPTION_KEY:
+    expose:
+      - "8080"
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test:
+        ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/api/2.1/unity-catalog/catalogs || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  # Registers the object store in UC's database (a storage credential and an external location
+  # per bucket, plus `default_catalog`), so server.properties carries at most the master
+  # identity.
+  # It stays up and turns healthy once done, so `up --wait` waits for registration too.
+  unitycatalog-storage:
+    image: python:3.15-alpine
+    init: true
+    restart: "no"
+    command: ["python", "/bootstrap_storage.py"]
+    configs:
+      - source: unitycatalog_bootstrap_storage
+        target: /bootstrap_storage.py
+    secrets:
+      # What to register: it holds an S3-compatible store's keys.
+      - source: unitycatalog_storage
+        target: storage.txt
+    depends_on:
+      unitycatalog:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/registered"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
