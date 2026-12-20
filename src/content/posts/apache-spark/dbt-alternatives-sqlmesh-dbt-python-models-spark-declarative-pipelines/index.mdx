@@ -1,0 +1,347 @@
+---
+title: "What are the alternatives to dbt? Apache Spark Declarative Pipelines, SQLMesh and dbt Python models"
+date: 2026-12-16
+authors: [lisa-cao]
+excerpt: "Apache Spark Declarative Pipelines (SDP), SQLMesh and dbt Python models compared as dbt alternatives, with the same model in each tool, run on Spark 4.3.0 and DuckDB."
+tags: [apache-spark, spark-declarative-pipelines, dbt, sqlmesh, data-engineering, etl]
+include: [blog]
+kind: post
+---
+
+import img0 from "./dbt-alternatives-where-each-tool-runs.png";
+
+The main alternatives to dbt are Apache Spark Declarative Pipelines (SDP), SQLMesh and dbt's own Python models. SDP fits Python pipelines on Apache Spark and pipelines that read Apache Kafka streams. SQLMesh models are SQL files that start with a `MODEL` block. dbt Python models stay inside a dbt project. dbt's testing ecosystem is ahead of SDP today.
+
+<img src={img0} alt="Apache Spark Declarative Pipelines (SDP) reads a Kafka topic and a raw table in one Spark pipeline graph and builds a streaming table and materialized views. dbt and SQLMesh run SQL models as queries on the engine behind them, so with a batch engine another tool lands Kafka data in a table first" />
+
+> **Versions tested.** Every code block on this page ran on December 17, 2026, on Linux with Python 3.12 and Java 21. SDP: Apache Spark 4.3.0 (`pyspark[pipelines]==4.3.0`) with `spark-sql-kafka-0-10_2.13:4.3.0` and a single-node Apache Kafka 4.1.1 broker. SQLMesh: 0.237.0 with DuckDB 1.5.6. dbt: dbt-core 1.12.8 with dbt-duckdb 1.11.1 (DuckDB 2.0.1) and no other packages. Each tool builds the same `orders` model from the same five-row `raw_orders` table and produces the same four rows. Last verified: December 17, 2026 on Spark 4.3.0.
+
+## How do SDP, SQLMesh and dbt compare?
+
+SDP builds batch and streaming tables in one dependency graph on Apache Spark. dbt and SQLMesh compile SQL models into queries for the engine behind them. Both ship tests that SDP does not have yet.
+
+| | SDP | SQLMesh | dbt |
+| :-- | :-- | :-- | :-- |
+| Language | Python or SQL | SQL with macros; Python | SQL with Jinja; Python models |
+| Engine | Apache Spark | Behind the gateway | Behind the adapter |
+| Incremental | Streaming table | Incremental model kinds | `incremental` materialization |
+| Kafka source | Yes | Depends on the engine | Depends on the engine |
+| Dependency order | Read from table reads | Read from the SQL | `ref()` |
+| Built-in tests | None in 4.3.0 | 29 audits, unit tests | 4 generic tests, unit tests |
+| Check without data | `spark-pipelines dry-run` | `sqlmesh plan` preview | `dbt parse` |
+
+dbt Python models are part of a dbt project, so they share dbt's data tests and dependency order. dbt unit tests support SQL models only ([dbt unit tests](https://docs.getdbt.com/docs/build/unit-tests)). Their DataFrame type and supported materializations depend on the adapter: dbt-duckdb supports Python for `table` and `incremental` ([dbt Python models](https://docs.getdbt.com/docs/build/python-models)).
+
+## What does the same model look like in each tool?
+
+Each version drops rows with `status = 'test'`, casts `amount` to a decimal and keeps four columns. In SDP the model is a materialized view. In dbt and SQLMesh it is a full rebuild.
+
+### SDP (Python)
+
+An SDP dataset is a decorated Python function that returns a Spark DataFrame. `@dp.materialized_view` defines a materialized view, and the function name is the dataset name. SDP builds the dependency graph from the tables each function reads ([SDP programming guide](https://spark.apache.org/docs/4.3.0/declarative-pipelines-programming-guide.html)).
+
+```python
+# transformations/orders.py
+from pyspark import pipelines as dp
+from pyspark.sql import SparkSession
+from pyspark.sql.functions import col
+
+spark = SparkSession.active()
+
+@dp.materialized_view
+def orders():
+    return (
+        spark.read.table("raw_orders")
+        .where(col("status") != "test")
+        .select(
+            "order_id",
+            "customer_id",
+            col("amount").cast("decimal(10,2)").alias("amount"),
+            "ordered_at",
+        )
+    )
+```
+
+### SDP (SQL)
+
+The same dataset can be a SQL file in the same pipeline. Python and SQL files can be mixed in one pipeline.
+
+```sql
+-- transformations/orders_sql.sql
+CREATE MATERIALIZED VIEW orders_from_sql AS
+SELECT order_id, customer_id, CAST(amount AS DECIMAL(10, 2)) AS amount, ordered_at
+FROM raw_orders
+WHERE status <> 'test';
+```
+
+The examples read a `raw_orders` table. To run them without one, add the stand-in table from [How do I run the SDP examples?](#how-do-i-run-the-sdp-examples). `spark-pipelines dry-run` checks the graph without reading or writing data, and `spark-pipelines run` builds it.
+
+### SQLMesh
+
+A SQLMesh model is a SQL file that starts with a `MODEL` block. The block sets the model's name and kind, and can attach audits. SQLMesh reads the dependency on `shop.raw_orders` from the query itself, so there is no `ref()` ([SQLMesh model kinds](https://sqlmesh.readthedocs.io/en/stable/concepts/models/model_kinds/)).
+
+```sql
+-- models/orders.sql
+MODEL (
+  name shop.orders,
+  kind FULL,
+  audits (unique_values(columns := (order_id)), not_null(columns := (order_id)))
+);
+
+SELECT
+  order_id,
+  customer_id,
+  CAST(amount AS DECIMAL(10, 2)) AS amount,
+  ordered_at
+FROM shop.raw_orders
+WHERE status <> 'test'
+```
+
+### dbt (SQL)
+
+A dbt model is a `SELECT` statement in a `.sql` file. `ref()` names the upstream model or seed, and dbt uses it to order the build ([dbt ref](https://docs.getdbt.com/reference/dbt-jinja-functions/ref)).
+
+```sql
+-- models/orders.sql
+{{ config(materialized='table') }}
+
+select
+    order_id,
+    customer_id,
+    cast(amount as decimal(10, 2)) as amount,
+    ordered_at
+from {{ ref('raw_orders') }}
+where status <> 'test'
+```
+
+### dbt Python model
+
+A dbt Python model is a `.py` file in the same project that defines `model(dbt, session)` and returns a DataFrame. The DataFrame type depends on the adapter. With dbt-duckdb, `dbt.ref()` returns a DuckDB relation, and the model can return a relation. This version filters and casts with relation methods, so it needs no pandas. Calling `.df()` to work in pandas needs `pandas` installed, because dbt-duckdb does not install it.
+
+```python
+# models/orders_py.py
+def model(dbt, session):
+    dbt.config(materialized="table")
+    raw = dbt.ref("raw_orders")  # a DuckDB relation in dbt-duckdb
+    return raw.filter("status <> 'test'").project(
+        "order_id, customer_id, CAST(amount AS DECIMAL(10, 2)) AS amount, ordered_at"
+    )
+```
+
+## How do incremental models differ?
+
+SDP runs a streaming table as a Structured Streaming query and records its progress in the checkpoint `storage` location. dbt and SQLMesh run incremental models as batch queries that select the new rows.
+
+### SDP streaming table
+
+`@dp.table` defines a streaming table. Its function returns a streaming DataFrame, so the source can be a Kafka topic instead of a table. dbt and SQLMesh have no streaming source of their own. A model is a query that the engine behind the adapter or gateway runs, so reading Kafka depends on that engine. With a batch engine, another tool lands the Kafka data in a table first.
+
+```python
+# transformations/orders_stream.py
+from pyspark import pipelines as dp
+from pyspark.sql import SparkSession
+from pyspark.sql.functions import col, from_json
+
+spark = SparkSession.active()
+
+ORDER_SCHEMA = "order_id INT, customer_id INT, amount DECIMAL(10,2), status STRING, ordered_at TIMESTAMP"
+
+@dp.table
+def orders_stream():
+    return (
+        spark.readStream.format("kafka")
+        .option("kafka.bootstrap.servers", "localhost:9092")
+        .option("subscribe", "orders")
+        .option("startingOffsets", "earliest")
+        .load()
+        .select(from_json(col("value").cast("string"), ORDER_SCHEMA).alias("o"))
+        .select("o.*")
+        .where(col("status") != "test")
+        .drop("status")
+    )
+```
+
+`startingOffsets` is `earliest`, so the first run reads every message that the topic holds ([Kafka integration guide](https://spark.apache.org/docs/4.3.0/streaming/structured-streaming-kafka-integration.html)). In the test run, `orders_stream` held the same four rows as `orders`. The Kafka broker, the topic and the run commands are in [How do I run the SDP examples?](#how-do-i-run-the-sdp-examples).
+
+### SQLMesh incremental model
+
+`INCREMENTAL_BY_TIME_RANGE` makes SQLMesh track which time intervals it has processed. `@start_ts` and `@end_ts` are filled in for each interval that is missing. On the first `sqlmesh plan`, SQLMesh backfilled every interval from the project's start date.
+
+```sql
+-- models/orders_incremental.sql
+MODEL (
+  name shop.orders_incremental,
+  kind INCREMENTAL_BY_TIME_RANGE (time_column ordered_at)
+);
+
+SELECT order_id, customer_id, amount, ordered_at
+FROM shop.raw_orders
+WHERE status <> 'test'
+  AND ordered_at BETWEEN @start_ts AND @end_ts
+```
+
+### dbt incremental model
+
+On an incremental run, `is_incremental()` is true and the filter limits the query to rows at or after the latest `ordered_at` in the existing table. `coalesce` keeps the filter working when the existing table is empty. `>=` reads the rows at the latest timestamp again, and `unique_key` makes dbt update matching rows instead of adding duplicates ([dbt incremental models](https://docs.getdbt.com/docs/build/incremental-models)).
+
+```sql
+-- models/orders_incremental.sql
+{{ config(materialized='incremental', unique_key='order_id') }}
+
+select order_id, customer_id, amount, ordered_at
+from {{ ref('raw_orders') }}
+where status <> 'test'
+{% if is_incremental() %}
+  and ordered_at >= (
+    select coalesce(max(ordered_at), cast('1900-01-01' as timestamp)) from {{ this }}
+  )
+{% endif %}
+```
+
+This filter expects new rows to arrive in `ordered_at` order. A row that arrives later with an older `ordered_at`, or a change to an older row, is not read. To load them, run `dbt build --full-refresh --select orders_incremental`, or filter on a load-time or `updated_at` column instead. `--full-refresh` deletes the `orders_incremental` table and builds it again from all rows ([dbt incremental models](https://docs.getdbt.com/docs/build/incremental-models)).
+
+## Which tool has better testing?
+
+dbt's testing ecosystem is ahead of SDP today. dbt and SQLMesh both have data tests and unit tests built in. SDP in Spark 4.3.0 has neither.
+
+**dbt.** dbt ships four generic data tests: `unique`, `not_null`, `accepted_values` and `relationships` ([dbt data tests](https://docs.getdbt.com/docs/build/data-tests)). Unit tests feed fixed input rows to a model and compare its output to expected rows ([dbt unit tests](https://docs.getdbt.com/docs/build/unit-tests)). `dbt build` runs models and tests together in dependency order.
+
+```yaml
+# models/schema.yml
+models:
+  - name: orders
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+unit_tests:
+  - name: orders_drops_test_rows
+    model: orders
+    given:
+      - input: ref('raw_orders')
+        rows:
+          - {order_id: 1, customer_id: 101, amount: 10.00, status: complete, ordered_at: "2026-12-01 09:00:00"}
+          - {order_id: 2, customer_id: 101, amount: 5.00, status: test, ordered_at: "2026-12-01 09:05:00"}
+    expect:
+      rows:
+        - {order_id: 1}
+```
+
+**SQLMesh.** SQLMesh has 29 built-in audits, such as `unique_values`, `not_null`, `accepted_range` and `number_of_rows`, and each has a non-blocking variant ([SQLMesh audits](https://sqlmesh.readthedocs.io/en/stable/concepts/audits/)). Audits run after each model is built. The `orders` model above attaches two. Unit tests are YAML files that `sqlmesh test` runs, and `sqlmesh create_test` generates a fixture from a model ([SQLMesh tests](https://sqlmesh.readthedocs.io/en/stable/concepts/tests/)).
+
+```yaml
+# tests/test_orders.yaml
+test_orders_drops_test_rows:
+  model: shop.orders
+  inputs:
+    shop.raw_orders:
+      rows:
+        - {order_id: 1, customer_id: 101, amount: 10.00, status: complete, ordered_at: "2026-12-01 09:00:00"}
+        - {order_id: 2, customer_id: 101, amount: 5.00, status: test, ordered_at: "2026-12-01 09:05:00"}
+  outputs:
+    query:
+      rows:
+        - {order_id: 1, customer_id: 101, amount: 10.00, ordered_at: "2026-12-01 09:00:00"}
+```
+
+**SDP.** The `spark-pipelines` command in Spark 4.3.0 has three subcommands: `init`, `run` and `dry-run`. There is no `test` command, and the `pyspark.pipelines` module has no decorator for data-quality checks. `dry-run` catches syntax errors, missing tables and columns, and dependency cycles before any data moves. It does not check row values. The body of an SDP Python dataset is PySpark DataFrame code, so its logic can be tested with ordinary PySpark tests outside the pipeline. There is no pipeline-level test runner yet.
+
+## What are the limitations of SDP in Spark 4.3.0?
+
+SDP in Spark 4.3.0 has no built-in tests, and reruns have a known dependency bug.
+
+- No test command and no data-quality decorators (see [Which tool has better testing?](#which-tool-has-better-testing)).
+- Some DataFrame operators lose a dependency on reruns ([SPARK-62332](https://issues.apache.org/jira/browse/SPARK-62332), also filed as SPARK-60555). SPARK-62332 is fixed upstream for a future release, not yet in any released Spark (fix version 4.5.0 as of 2026-12-19). The operators are `withColumn`, `withColumnRenamed`, `na.fill`, `na.drop`, `na.replace`, `to`, `withWatermark` and others. When a dataset applies one to a read of another pipeline dataset, later runs can start it with its upstream. It can then write no rows, and the run still reports success. To avoid it, use `where`, `select` and SQL on reads of pipeline datasets. The examples on this page use only `where` and `select` on `raw_orders`.
+- SDP is a pipeline framework, not a query engine. Reading the output takes Spark SQL or another engine that can read the target catalog.
+
+## Which tool should I choose?
+
+Choose SDP when the pipeline reads streams or is written in Python on Spark. Choose dbt or SQLMesh when the work is SQL-only modeling and built-in tests matter most.
+
+| Choose | When |
+| :-- | :-- |
+| SDP | The pipeline reads streaming sources such as Kafka, is written in Python, or already runs on Spark, and ingestion and transformation belong in one dependency graph. |
+| SQLMesh | The team wants SQL-first modeling like dbt, with the dependency graph read from the SQL, built-in audits, and interval tracking for time-based incremental models. |
+| dbt | The pipeline is SQL transformations on a warehouse, and the team wants dbt's adapters and built-in data tests ([dbt data tests](https://docs.getdbt.com/docs/build/data-tests)). |
+| dbt Python models | The project is already in dbt and a few models are easier to write in Python. |
+
+To start with SDP, follow the [SDP programming guide](https://spark.apache.org/docs/4.3.0/declarative-pipelines-programming-guide.html): `pip install "pyspark[pipelines]==4.3.0"`, then `spark-pipelines init`.
+
+## FAQ
+
+**What are the alternatives to dbt?** Apache Spark Declarative Pipelines (SDP), SQLMesh and dbt's own Python models. SDP fits streaming sources and Python on Spark, SQLMesh fits SQL-only modeling, and dbt Python models stay inside a dbt project. dbt's testing ecosystem is ahead of SDP today.
+
+**Is SDP a drop-in replacement for dbt?** No. SDP and dbt overlap on declarative transformations with an inferred dependency graph, but SDP has no built-in data tests or unit tests, which dbt has ([dbt data tests](https://docs.getdbt.com/docs/build/data-tests)). SDP adds streaming tables and Python as the primary language.
+
+**Can dbt read from Kafka?** dbt has no Kafka source of its own. A dbt model is SQL that the adapter's engine runs, so it reads a topic only when that engine can. With a batch warehouse, another tool lands the data in a table first. An SDP streaming table reads the topic itself.
+
+**Does SDP support SQL?** Yes. A pipeline can mix `.sql` files with `CREATE MATERIALIZED VIEW` statements and Python files.
+
+**What is the SQLMesh counterpart of a dbt incremental model?** SQLMesh has several incremental model kinds. `INCREMENTAL_BY_TIME_RANGE` fills missing time intervals, and `INCREMENTAL_BY_UNIQUE_KEY` merges rows by key.
+
+## How do I run the SDP examples?
+
+Put the SDP files in one new, empty directory, so that no other pipeline uses its `spark-warehouse/` or `storage/` folders.
+
+1. Add this stand-in for the raw table to `transformations/`. It holds the same five rows that the dbt and SQLMesh seeds load. Remove it when the pipeline reads a real table.
+
+```sql
+-- transformations/raw_orders.sql
+-- Stand-in for an existing raw table. Remove it when the pipeline reads a real one.
+CREATE MATERIALIZED VIEW raw_orders AS
+SELECT
+  order_id,
+  customer_id,
+  CAST(amount AS DECIMAL(10, 2)) AS amount,
+  status,
+  CAST(ordered_at AS TIMESTAMP) AS ordered_at
+FROM VALUES
+  (1, 101, 25.00, 'complete', '2026-12-01 09:00:00'),
+  (2, 102, 40.50, 'complete', '2026-12-01 10:15:00'),
+  (3, 101, 12.00, 'test', '2026-12-02 08:30:00'),
+  (4, 103, 99.99, 'complete', '2026-12-02 11:45:00'),
+  (5, 102, 7.25, 'refunded', '2026-12-03 14:00:00')
+  AS t(order_id, customer_id, amount, status, ordered_at);
+```
+
+2. Write the pipeline spec. It lists the source files and a `storage` location for checkpoints. Replace `/path/to/sdp_checkpoints` with the absolute path of a new `storage/` folder inside this directory.
+
+```yaml
+# spark-pipeline.yml
+name: sdp_orders
+storage: file:///path/to/sdp_checkpoints
+libraries:
+  - glob:
+      include: transformations/**
+```
+
+3. Start a broker on `localhost:9092` with the [Apache Kafka quickstart](https://kafka.apache.org/quickstart).
+
+4. Write the five rows to `orders.jsonl`, one JSON object for each line. They are the same rows as in `raw_orders`.
+
+```json
+{"order_id": 1, "customer_id": 101, "amount": 25.00, "status": "complete", "ordered_at": "2026-12-01T09:00:00"}
+{"order_id": 2, "customer_id": 102, "amount": 40.50, "status": "complete", "ordered_at": "2026-12-01T10:15:00"}
+{"order_id": 3, "customer_id": 101, "amount": 12.00, "status": "test", "ordered_at": "2026-12-02T08:30:00"}
+{"order_id": 4, "customer_id": 103, "amount": 99.99, "status": "complete", "ordered_at": "2026-12-02T11:45:00"}
+{"order_id": 5, "customer_id": 102, "amount": 7.25, "status": "refunded", "ordered_at": "2026-12-03T14:00:00"}
+```
+
+5. Make a new `orders` topic with no records, and send the file to it. The four-row result applies only to a new, empty topic.
+
+```bash
+bin/kafka-topics.sh --create --topic orders --bootstrap-server localhost:9092
+bin/kafka-console-producer.sh --topic orders --bootstrap-server localhost:9092 < orders.jsonl
+```
+
+6. Run the pipeline. The Kafka source needs the `org.apache.spark:spark-sql-kafka-0-10_2.13` package ([Kafka integration guide](https://spark.apache.org/docs/4.3.0/streaming/structured-streaming-kafka-integration.html)). `spark-pipelines` gives spark-submit options such as `--packages` to the Spark Connect server that it starts. Put these options before the subcommand.
+
+```bash
+spark-pipelines --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0 dry-run
+spark-pipelines --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.3.0 run
+```
+
+In the test run, one `spark-pipelines run` built the streaming table and the three materialized views. SDP built `raw_orders` before `orders` and `orders_from_sql`, because they read it. `orders_stream` held the same four rows as `orders`.
+
+## Note: a second run fails with LOCATION_ALREADY_EXISTS
+
+In the test run, a second `spark-pipelines run` in the same directory failed with `LOCATION_ALREADY_EXISTS`. The new run's catalog did not have the tables, but their folders were still in `spark-warehouse/`. Before a clean rerun, delete this directory's `spark-warehouse/` and `storage/`. A rerun then reads the retained Kafka messages again from the earliest offset. It does not resume.
