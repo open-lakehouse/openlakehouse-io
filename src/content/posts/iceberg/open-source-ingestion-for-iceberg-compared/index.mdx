@@ -1,0 +1,94 @@
+---
+title: "Do you need Fivetran? Open-source ingestion options for Apache Iceberg compared"
+date: 2026-12-16
+authors: [lisa-cao]
+excerpt: "Apache Spark Declarative Pipelines (SDP), Airbyte, dlt and the Iceberg Kafka Connect sink compared for loading data into Apache Iceberg: sources, CDC, licenses and limits."
+tags: [apache-iceberg, data-ingestion, declarative-pipelines, cdc, spark, comparison]
+include: [blog]
+kind: post
+---
+
+import img0 from "./ingestion-paths.png";
+
+**Short answer:** not necessarily. Apache Spark Declarative Pipelines (SDP) declares streaming ingestion and transformation into Apache Iceberg tables in one pipeline. Airbyte lists more than 700 connectors, and its platform is under a source-available license. dlt loads data from Python code. The Iceberg Kafka Connect sink lands Kafka topics. Fivetran is an option for teams that want a vendor to run ingestion.
+
+*Last verified: 2026-12-18 against the Apache Spark 4.1.0 SDP programming guide (the 4.2.0 release notes and the 4.3.0 guide for AUTO CDC), the Apache Iceberg 1.12.0 release page and each vendor's own documentation. Airbyte connector count from [airbyte.com/connectors](https://airbyte.com/connectors), checked 2026-12-18.*
+
+<img src={img0} alt="Apache Spark Declarative Pipelines (SDP) covers ingestion and transformation in one pipeline. Airbyte, dlt and the Kafka Connect sink load data into Iceberg tables. A setup that also needs modeling can add a second tool, such as dbt or SDP." />
+
+## How do the four options compare?
+
+SDP declares the modeled tables in the same pipeline that ingests the data. Airbyte, dlt and the Kafka Connect sink load data into Iceberg tables. Airbyte lists more than 700 connectors ([airbyte.com/connectors](https://airbyte.com/connectors), checked 2026-12-18). dlt keeps loading code in a team's repository, and the sink lands topics that already exist.
+
+| Tool | Fits | How data arrives in Iceberg | Change data capture (CDC) and streaming | Written in | License | Limits |
+|---|---|---|---|---|---|---|
+| **Apache Spark Declarative Pipelines (SDP)** | One project for ingestion and transformation, batch and streaming | Streaming tables and materialized views written through an Iceberg catalog configured in Spark | Streaming tables read Kafka through Spark's built-in Kafka source. The [Spark 4.1.0 SDP guide](https://spark.apache.org/docs/4.1.0/declarative-pipelines-programming-guide.html) names Amazon Kinesis, Google Pub/Sub and Azure Event Hubs as message buses. They are not built-in Structured Streaming sources ([Structured Streaming guide 4.1.0](https://spark.apache.org/docs/4.1.0/streaming/apis-on-dataframes-and-datasets.html)). AUTO CDC needs Spark 4.2 or later ([4.2.0 release notes](https://spark.apache.org/releases/spark-release-4-2-0.html)). The [Spark 4.3.0 guide](https://spark.apache.org/docs/4.3.0/declarative-pipelines-programming-guide.html) documents it: it applies change events as SCD Type 1 and also accepts Type 2 | Python or SQL | Apache 2.0, part of [Apache Spark](https://github.com/apache/spark) | No connector catalog for SaaS sources. No test command in released versions. `spark-pipelines dry-run` validates a pipeline. With Iceberg 1.12.0, use Spark 4.1, the newest Spark with a released Iceberg runtime (`iceberg-spark-runtime-4.1_2.13`). Spark 4.1 needs Java 17 or 21 and Python 3.10+ |
+| **Airbyte** | Many SaaS and database sources, configured without code | The [S3 Data Lake destination](https://docs.airbyte.com/integrations/destinations/s3-data-lake) writes Iceberg through REST, AWS Glue, Nessie or Apache Polaris catalogs | Scheduled syncs, with Incremental Append and Append + Deduped modes. Database sources such as [PostgreSQL](https://docs.airbyte.com/integrations/sources/postgres) support CDC through logical replication | UI and connection configuration. Custom connectors with the Connector Builder or the CDK | Platform under the Elastic License 2.0 (ELv2) since 0.30.0. The Airbyte Protocol is MIT | Numeric primary keys are stored as Iceberg strings. Some schema changes need a full refresh. Snowflake returns all record versions for tables in external catalogs such as Glue |
+| **dlt** | Loading code that a team owns, reviews and tests in Python | The [filesystem destination with PyIceberg](https://dlthub.com/docs/dlt-ecosystem/destinations/iceberg), through REST or SQL catalogs | Loads, with `upsert` merges into Iceberg | Python 3.10+ | Apache 2.0 | No Iceberg partition evolution. Upserts need unique keys in both input and target |
+| **Kafka Connect + Iceberg sink** | Teams that already run Kafka and want topics landed as tables | From Kafka topics, routed statically or dynamically to many tables ([Iceberg docs](https://iceberg.apache.org/docs/latest/kafka-connect/)) | Continuous. Commits every 5 minutes by default, exactly-once on Kafka 2.5+. Debezium and AWS DMS transforms feed CDC events | Connector configuration | Apache 2.0, built in the Apache Iceberg project | Requires Kafka and a Kafka Connect cluster. Schema evolution is off by default. All six transforms the sink ships are experimental |
+
+## Which option fits which source?
+
+The sources a team has decide most of the choice.
+
+- **Event streams** (Kafka, Kinesis, Pub/Sub, Event Hubs): an SDP streaming table reads the stream, and materialized views build the cleaned and joined tables in the same pipeline. Kafka uses Spark's built-in Kafka source. Kinesis, Pub/Sub and Event Hubs are not built-in Structured Streaming sources ([Structured Streaming guide 4.1.0](https://spark.apache.org/docs/4.1.0/streaming/apis-on-dataframes-and-datasets.html)), so they need a connector outside Spark's built-ins. With Kafka Connect already in place, the Iceberg sink lands topics and leaves modeling to a second tool.
+- **Operational databases:** log-based CDC can use Debezium, which captures row-level changes from PostgreSQL and writes them to Kafka topics ([Debezium PostgreSQL connector](https://debezium.io/documentation/reference/stable/connectors/postgresql.html)). The Iceberg sink then applies them through its Debezium transform, which is experimental. Airbyte reads PostgreSQL changes through logical replication without Kafka.
+- **SaaS applications** (CRM, billing, support tools): for SaaS sources, Airbyte lists more than 700 connectors ([airbyte.com/connectors](https://airbyte.com/connectors), checked 2026-12-18). dlt is the alternative for teams that prefer to write and version extraction code in Python. Fivetran covers the same ground as a managed service.
+
+## Where does transformation run?
+
+In SDP, transformation runs in the same pipeline as ingestion. SDP declares streaming tables and materialized views in one dataflow graph, so a pipeline that needs both stays in one project. Airbyte, dlt and Kafka Connect load data into Iceberg tables. In those setups, joins and modeled tables are built with a second tool, such as dbt or Spark. dbt provides SQL modeling and four built-in generic data tests ([dbt data tests](https://docs.getdbt.com/docs/build/data-tests), checked 2026-12-18). Some teams pair dbt with any of the four.
+
+## What does each tool run on?
+
+SDP installs with pip ([Spark 4.1.0 SDP guide](https://spark.apache.org/docs/4.1.0/declarative-pipelines-programming-guide.html)). dlt is a Python library ([dlt docs](https://dlthub.com/docs/intro), checked 2026-12-18). Airbyte and Kafka Connect run as services.
+
+- **SDP** runs on Apache Spark. For Iceberg targets, install Spark 4.1 with `pip install "pyspark[pipelines]>=4.1,<4.2"` and add the `org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:1.12.0` package to the Spark session.
+- **dlt** is a library: it runs wherever Python runs, from a laptop to a scheduled job.
+- **Airbyte** is a platform, available as self-managed, hybrid or fully managed (Airbyte Cloud). Self-managed Airbyte runs on Kubernetes. On a machine with only Docker, the `abctl` tool creates a local Kubernetes cluster with kind and installs Airbyte with Helm.
+- **Kafka Connect** runs as a cluster of worker processes next to Kafka.
+
+## How does a project start with SDP?
+
+With Iceberg, a project starts on Spark 4.1, because Iceberg 1.12.0, the latest release, publishes Spark runtimes for 4.1, 4.0 and 3.5 only. `pip install "pyspark[pipelines]>=4.1,<4.2"` installs the `spark-pipelines` command line tool, and the pipeline's Spark configuration adds `iceberg-spark-runtime-4.1_2.13:1.12.0`. The tool has three commands. `spark-pipelines init` creates a project, `spark-pipelines dry-run` checks the pipeline without reading or writing data, and `spark-pipelines run` runs it. The [Spark 4.1.0 SDP programming guide](https://spark.apache.org/docs/4.1.0/declarative-pipelines-programming-guide.html) covers datasets, flows and the pipeline spec. Catalog configuration for Iceberg targets is on the wiki page [Spark Declarative Pipelines with Apache Iceberg](https://wiki.openlakehouse.io/wiki/Spark_Declarative_Pipelines_with_Apache_Iceberg).
+
+## Can the tools be combined?
+
+Yes. All four write Iceberg, so the tables are the contract between them. One combination streams events with SDP or the Kafka Connect sink and lands SaaS data with Airbyte or dlt. SDP or dbt then builds the silver and gold tables. Engines with Iceberg integrations, such as Trino and DuckDB, can then read the same tables ([Iceberg multi-engine support](https://iceberg.apache.org/multi-engine-support/), checked 2026-12-18).
+
+## Does SDP AUTO CDC write to Iceberg on released versions?
+
+Not yet. AUTO CDC needs Spark 4.2 or later ([Spark 4.2.0 release notes](https://spark.apache.org/releases/spark-release-4-2-0.html)). Iceberg 1.12.0, the latest Iceberg release, has no runtime for Spark 4.2 or 4.3 ([Iceberg releases](https://iceberg.apache.org/releases/)). The [Spark 4.3.0 SDP programming guide](https://spark.apache.org/docs/4.3.0/declarative-pipelines-programming-guide.html) documents AUTO CDC. An AUTO CDC target must be backed by a connector that implements Spark's DataSource V2 `SupportsRowLevelOperations` interface. A target without it fails at startup with `AUTOCDC_TARGET_DOES_NOT_SUPPORT_MERGE`.
+
+The guide names Apache Iceberg as the usual choice of target. A Debezium to AUTO CDC to Iceberg pipeline on released versions therefore waits for an Iceberg release with a Spark 4.2 or later runtime. A test of AUTO CDC against several Iceberg catalogs is in [AUTO_CDC: Turning an event log into current state with Spark Declarative Pipelines](https://openlakehouse.io/blog/apache-spark/auto-cdc-declarative-pipelines).
+
+## Frequently asked questions
+
+**What is the open-source alternative to Fivetran?**
+
+For ingestion and transformation in one Apache 2.0 pipeline, SDP. For Python-defined loading under Apache 2.0, dlt. For Kafka topics, the Iceberg Kafka Connect sink. Airbyte lists more than 700 connectors (airbyte.com/connectors, checked 2026-12-18), and its platform is under the Elastic License 2.0, a source-available license.
+
+**Is Airbyte open source?**
+
+Partly. The Airbyte platform has been under the Elastic License 2.0 (ELv2) since version 0.30.0. Airbyte's licenses page lists the platform under ELv2 and the Airbyte Protocol under MIT. Check each connector's license before use. ELv2 is not on the Open Source Initiative's list of approved licenses, so the platform is source-available. ELv2 forbids offering the platform to third parties as a hosted or managed service (airbytehq/airbyte-platform LICENSE, checked 2026-12-16).
+
+**Can CDC from PostgreSQL into Iceberg run on open-source tools?**
+
+Yes. Debezium captures PostgreSQL changes into Kafka topics, and the Iceberg Kafka Connect sink applies them to Iceberg through its experimental Debezium transform. SDP AUTO CDC into Iceberg waits for an Iceberg release with a Spark 4.2 or later runtime.
+
+**Is a separate transformation tool needed?**
+
+With SDP, no: transformation lives in the same pipeline as ingestion, although some teams still prefer dbt for SQL modeling and its tests. With Airbyte, dlt or Kafka Connect, modeling is done in a second tool, such as dbt or SDP.
+
+**Which of these run on a laptop?**
+
+SDP installs with pip, and dlt is a Python library. Airbyte runs locally on Docker through `abctl`. The Kafka Connect sink needs Kafka and a Kafka Connect cluster.
+
+## See also
+
+- [Comparison of open source ETL and ELT tools](https://wiki.openlakehouse.io/wiki/Comparison_of_open_source_ETL_and_ELT_tools)
+- [Data ingestion](https://wiki.openlakehouse.io/wiki/Data_ingestion)
+- [Airbyte](https://wiki.openlakehouse.io/wiki/Airbyte), [dlt (data load tool)](<https://wiki.openlakehouse.io/wiki/Dlt_(data_load_tool)>), [Kafka Connect](https://wiki.openlakehouse.io/wiki/Kafka_Connect), [Debezium](https://wiki.openlakehouse.io/wiki/Debezium)
+- [Spark Declarative Pipelines programming guide (Spark 4.1.0)](https://spark.apache.org/docs/4.1.0/declarative-pipelines-programming-guide.html), and the [Spark 4.3.0 guide](https://spark.apache.org/docs/4.3.0/declarative-pipelines-programming-guide.html) for AUTO CDC
+
+<script type="application/ld+json" dangerouslySetInnerHTML={{ __html: "{\"@context\":\"https://schema.org\",\"@type\":\"FAQPage\",\"mainEntity\":[{\"@type\":\"Question\",\"name\":\"What is the open-source alternative to Fivetran?\",\"acceptedAnswer\":{\"@type\":\"Answer\",\"text\":\"For ingestion and transformation in one Apache 2.0 pipeline, Apache Spark Declarative Pipelines (SDP). For Python-defined loading under Apache 2.0, dlt. For Kafka topics, the Iceberg Kafka Connect sink. Airbyte lists more than 700 connectors (airbyte.com/connectors, checked 2026-12-18), and its platform is under the Elastic License 2.0, a source-available license.\"}},{\"@type\":\"Question\",\"name\":\"Is Airbyte open source?\",\"acceptedAnswer\":{\"@type\":\"Answer\",\"text\":\"Partly. The Airbyte platform has been under the Elastic License 2.0 (ELv2) since version 0.30.0. Airbyte's licenses page lists the platform under ELv2 and the Airbyte Protocol under MIT. Check each connector's license before use. ELv2 is not on the Open Source Initiative's list of approved licenses, so the platform is source-available. ELv2 forbids offering the platform to third parties as a hosted or managed service (airbytehq/airbyte-platform LICENSE, checked 2026-12-16).\"}},{\"@type\":\"Question\",\"name\":\"Can CDC from PostgreSQL into Iceberg run on open-source tools?\",\"acceptedAnswer\":{\"@type\":\"Answer\",\"text\":\"Yes. Debezium captures PostgreSQL changes into Kafka topics, and the Iceberg Kafka Connect sink applies them to Iceberg through its experimental Debezium transform. Apache Spark Declarative Pipelines (SDP) AUTO CDC into Iceberg waits for an Iceberg release with a Spark 4.2 or later runtime.\"}},{\"@type\":\"Question\",\"name\":\"Is a separate transformation tool needed?\",\"acceptedAnswer\":{\"@type\":\"Answer\",\"text\":\"With Apache Spark Declarative Pipelines (SDP), no: transformation lives in the same pipeline as ingestion, although some teams still prefer dbt for SQL modeling and its tests. With Airbyte, dlt or Kafka Connect, modeling is done in a second tool, such as dbt or SDP.\"}},{\"@type\":\"Question\",\"name\":\"Which of these run on a laptop?\",\"acceptedAnswer\":{\"@type\":\"Answer\",\"text\":\"Apache Spark Declarative Pipelines (SDP) installs with pip, and dlt is a Python library. Airbyte runs locally on Docker through abctl. The Kafka Connect sink needs Kafka and a Kafka Connect cluster.\"}}]}" }} />
