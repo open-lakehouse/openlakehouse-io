@@ -1,0 +1,176 @@
+---
+title: "How do merges, overwrites and backfills work in Apache Spark Declarative Pipelines?"
+date: 2026-12-17
+authors: [lisa-cao]
+excerpt: "What open-source Apache Spark Declarative Pipelines (SDP) supports for batch writes: Auto CDC merges from Spark 4.2, full refreshes, and the Iceberg jobs that do overwrites and backfills."
+tags: [apache-spark, declarative-pipelines, apache-iceberg, cdc, batch-processing]
+include: [blog]
+kind: post
+---
+
+import img0 from "./batch-writes-inside-outside.png";
+
+**Short answer:** from Apache Spark 4.2, Apache Spark Declarative Pipelines (SDP) merges by key through Auto CDC into a streaming table. Spark 4.3 has no `INSERT OVERWRITE` flows, no partition-range writes and no one-time backfill flows. For these writes, run Spark SQL jobs on an Apache Iceberg table outside the pipeline. Then the pipeline reads that table.
+
+> Last verified: 2026-12-17 against the Apache Spark 4.3.0 and 4.2.1 source. The SQL and Python examples ran on Spark 4.1.4 with Apache Iceberg 1.12.0 (`iceberg-spark-runtime-4.1_2.13:1.12.0`). Spark 4.1 is the newest Spark line with an Iceberg runtime. Spark 4.1.4, 4.2.1 and 4.3.0 reject the two pipeline files in the rejection examples. Each JIRA status on this page is from 2026-12-19.
+
+<img src={img0} alt="Appends, Auto CDC upserts and full refreshes run inside an Apache Spark Declarative Pipelines (SDP) pipeline. Partition overwrites, custom merges and one-time backfills run as Spark SQL jobs on an Iceberg table outside the pipeline, which a materialized view then reads" />
+
+## Which batch writes does SDP support?
+
+SDP supports appends, upserts by key through Auto CDC, and full rebuilds of a dataset. It does not overwrite only a part of a table. The table shows each batch write, the SDP support in Spark 4.3, the workaround on Iceberg, and the dbt-spark equivalent.
+
+| Batch write | SDP in Apache Spark 4.3 | Workaround on Apache Iceberg | dbt on the dbt-spark adapter |
+|---|---|---|---|
+| **Append new data** | Streaming tables and append flows (`@dp.append_flow`, `CREATE FLOW ... AS INSERT INTO ... BY NAME`) | Not necessary | `append` strategy |
+| **Upsert or delete by key** | Auto CDC (`dp.create_auto_cdc_flow`, `AUTO CDC INTO`), SCD Type 1, from a streaming source into a streaming table | `MERGE INTO` in a Spark SQL job | `merge` strategy |
+| **Overwrite a partition or time range** | Not supported. SDP rejects `INSERT OVERWRITE` flows and partition specs, and a materialized view rewrites the full table | Dynamic `INSERT OVERWRITE` in a Spark SQL job | `insert_overwrite` and `microbatch` strategies |
+| **One-time backfill** | No one-time flow in the Python or SQL API. SDP rejects a batch flow into a streaming table | Load the history with a Spark SQL job into a table outside the pipeline | `microbatch` with `--event-time-start` and `--event-time-end` |
+| **Rebuild one dataset** | `spark-pipelines run --full-refresh <dataset>` | Not necessary | `dbt run --full-refresh` |
+
+Sources: the [SDP programming guide](https://spark.apache.org/docs/4.3.0/declarative-pipelines-programming-guide.html), the 4.3.0 source in the sections below, [dbt Spark configurations](https://docs.getdbt.com/reference/resource-configs/spark-configs) and [dbt microbatch](https://docs.getdbt.com/docs/build/incremental-microbatch). dbt-spark's `insert_overwrite` and `microbatch` strategies cover partition overwrites and time-range backfills ([dbt Spark configurations](https://docs.getdbt.com/reference/resource-configs/spark-configs), checked 2026-12-17). Open-source SDP 4.3 has no `INSERT OVERWRITE` flow and no one-time backfill flow.
+
+## How does Auto CDC merge changes?
+
+Auto CDC applies a stream of change events to a target streaming table with `MERGE`. One or more key columns identify each row. A sequencing expression sets the order of the events. The Python API has Auto CDC with SCD Type 1 from Spark 4.2.0 ([`api.py` at v4.2.0](https://github.com/apache/spark/blob/v4.2.0/python/pyspark/pipelines/api.py#L531-L539)). The SQL form `CREATE FLOW ... AS AUTO CDC INTO` starts in Spark 4.3.0. The [Auto CDC section of the 4.3.0 guide](https://spark.apache.org/docs/4.3.0/declarative-pipelines-programming-guide.html#change-data-capture-cdc-with-auto-cdc) gives these requirements:
+
+- The target is a streaming table with exactly one input flow.
+- The source is a streaming read.
+- The connector of the target implements the DataSource V2 `SupportsRowLevelOperations` interface. Thus, a plain Parquet target fails at startup.
+- The catalog keeps table metadata between runs.
+
+The 4.3.0 API accepts SCD Type 2 ([Spark 4.3.0 release notes](https://spark.apache.org/releases/spark-release-4-3-0.html)). Its documentation ([SPARK-58570](https://issues.apache.org/jira/browse/SPARK-58570)) is done for 4.3.1 and 4.4.0, which are not released yet. Until then, the full SCD Type 2 documentation is in the [master guide](https://github.com/apache/spark/blob/master/docs/declarative-pipelines-programming-guide.md).
+
+Auto CDC needs a target with row-level operations. Apache Iceberg has such tables, but Iceberg 1.12.0 has no runtime for Spark 4.2 or 4.3. Apache Iceberg's [releases page](https://iceberg.apache.org/releases/) lists Spark runtimes for 3.5, 4.0 and 4.1 in 1.12.0, and none for 4.2 or 4.3 (checked 2026-12-17). Thus, Auto CDC cannot write to Iceberg tables at this time.
+
+A pipeline cannot run a merge with other rules, such as a `MERGE INTO` with custom match conditions. A pipeline SQL file accepts only `CREATE MATERIALIZED VIEW`, `CREATE STREAMING TABLE`, `CREATE VIEW`, `CREATE FLOW`, `SET` and `USE` ([`SqlGraphRegistrationContext.scala`](https://github.com/apache/spark/blob/v4.3.0/sql/pipelines/src/main/scala/org/apache/spark/sql/pipelines/graph/SqlGraphRegistrationContext.scala#L133-L180)).
+
+## Why are INSERT OVERWRITE and partition writes rejected?
+
+SDP has no flow that replaces a part of a table. An insert flow only appends, and an Auto CDC flow merges by key. Spark 4.3.0 accepts two kinds of `CREATE FLOW` statement: `INSERT INTO ... BY NAME` and `AUTO CDC INTO` ([`SqlGraphRegistrationContext.scala`](https://github.com/apache/spark/blob/v4.3.0/sql/pipelines/src/main/scala/org/apache/spark/sql/pipelines/graph/SqlGraphRegistrationContext.scala#L593-L628)). For an insert flow, during graph registration, the 4.3.0 source rejects a partition spec, a column list, `INSERT OVERWRITE` and `IF NOT EXISTS` ([`SqlGraphRegistrationContext.scala`](https://github.com/apache/spark/blob/v4.3.0/sql/pipelines/src/main/scala/org/apache/spark/sql/pipelines/graph/SqlGraphRegistrationContext.scala#L671-L704)). On Spark 4.1.4, 4.2.1 and 4.3.0, `spark-pipelines dry-run` rejects this file with `PIPELINE_SQL_GRAPH_ELEMENT_REGISTRATION_ERROR`. The message is "INSERT OVERWRITE flows not supported":
+
+```sql
+-- transformations/ow.sql (rejected)
+CREATE STREAMING TABLE orders_st;
+CREATE FLOW overwrite_flow AS INSERT OVERWRITE orders_st BY NAME SELECT * FROM demo.raw.orders;
+```
+
+A materialized view also does not replace a range. Each run truncates the view and writes the full query result. Refer to [Are materialized views in Apache Spark Declarative Pipelines incremental?](https://openlakehouse.io/blog/apache-spark/sdp-materialized-views-incremental).
+
+## Why can't a batch backfill flow write to a streaming table?
+
+A streaming table accepts only streaming flows, and the API has no one-time batch flow. The engine has a "once" flow type. This flow reads its full source and appends it one time ([`Flow.scala`](https://github.com/apache/spark/blob/v4.3.0/sql/pipelines/src/main/scala/org/apache/spark/sql/pipelines/graph/Flow.scala#L239-L247)). The Python `append_flow` decorator has no argument for this flow type ([`api.py`](https://github.com/apache/spark/blob/v4.3.0/python/pyspark/pipelines/api.py#L36-L41)). The SQL parser and the Spark Connect handler register all flows with `once = false` ([`PipelinesHandler.scala`](https://github.com/apache/spark/blob/v4.3.0/sql/connect/server/src/main/scala/org/apache/spark/sql/connect/pipelines/PipelinesHandler.scala#L405-L414)).
+
+Thus, a batch read in an append flow fails at analysis. On Spark 4.1.4, 4.2.1 and 4.3.0, `spark-pipelines dry-run` rejects this file with `INVALID_FLOW_QUERY_TYPE.BATCH_RELATION_FOR_STREAMING_TABLE`. The message starts with "Streaming tables may only be defined by streaming relations":
+
+```python
+# transformations/ba.py (rejected)
+from pyspark import pipelines as dp
+from pyspark.sql import DataFrame, SparkSession
+
+spark = SparkSession.active()
+dp.create_streaming_table("orders_st")
+
+@dp.append_flow(target="orders_st")
+def backfill() -> DataFrame:
+    return spark.read.table("demo.raw.orders")
+```
+
+The error text recommends "an append once-flow", but the public API does not have it. Two options remain:
+
+- A full refresh of the streaming table reads its source again from the start. This option works only if the source still has the history. An example is a Kafka topic in its retention period.
+- If the source does not have the history, load the history into a different Iceberg table with a Spark SQL job. The next section shows this job.
+
+## How do overwrites and backfills run outside the pipeline?
+
+A Spark SQL job writes an Iceberg table that the pipeline does not define. A materialized view in the pipeline reads this table. Iceberg supports dynamic `INSERT OVERWRITE` and `MERGE INTO` in Spark ([Iceberg Spark writes](https://iceberg.apache.org/docs/latest/spark-writes/)). The two jobs in this section ran with `spark-sql -S -f` on Spark 4.1.4 with Iceberg 1.12.0. The `daily_orders` table has a partition for each `order_date`.
+
+Before the jobs, `daily_orders` has orders 1 and 2 on 2026-12-01 and order 3 on 2026-12-02. The reload table has order 1 with a corrected amount. The updates table has orders 3 and 4.
+
+The first job replaces one day:
+
+```sql
+-- overwrite.sql, outside the pipeline.
+-- Replace only the partitions that the query returns (here, 2026-12-01).
+SET spark.sql.sources.partitionOverwriteMode=dynamic;
+INSERT OVERWRITE demo.raw.daily_orders
+SELECT id, amount, order_date FROM demo.raw.daily_orders_reload
+WHERE order_date = DATE'2026-12-01';
+SELECT * FROM demo.raw.daily_orders ORDER BY id;
+```
+
+The job first prints the `SET` result, `spark.sql.sources.partitionOverwriteMode  dynamic`. Then it prints the rows of the final `SELECT`:
+
+```text
+1  11.0  2026-12-01
+3  30.0  2026-12-02
+```
+
+The overwrite replaced only the 2026-12-01 partition. Order 2 is not in the table, and order 1 has its new amount. Order 3 on 2026-12-02 did not change. A static overwrite also removes order 3. The Iceberg snapshot of this overwrite shows 1 changed partition and 2 deleted records.
+
+The second job updates and inserts corrections by key:
+
+```sql
+-- merge.sql, outside the pipeline.
+-- Update and insert corrections by key.
+MERGE INTO demo.raw.daily_orders t
+USING demo.raw.order_updates s
+ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET *
+WHEN NOT MATCHED THEN INSERT *;
+SELECT * FROM demo.raw.daily_orders ORDER BY id;
+```
+
+```text
+1  11.0  2026-12-01
+3  33.0  2026-12-02
+4  40.0  2026-12-02
+```
+
+The merge updated order 3 and inserted order 4.
+
+CAUTION: Do not write with an external job to a table that the pipeline defines. The next materialized view run or full refresh truncates that table and removes the external write ([`DatasetManager.scala`](https://github.com/apache/spark/blob/v4.3.0/sql/pipelines/src/main/scala/org/apache/spark/sql/pipelines/graph/DatasetManager.scala#L355-L364)).
+
+## How is one dataset rebuilt without touching the rest?
+
+The `spark-pipelines run --full-refresh <datasets>` command deletes the data of only the named datasets and recomputes them. A bare `--full-refresh` with no dataset list is an error. The `--full-refresh-all` option deletes and recomputes all datasets. The `--refresh <datasets>` option updates only the named datasets ([programming guide](https://spark.apache.org/docs/4.3.0/declarative-pipelines-programming-guide.html)). A full refresh skips a streaming table with the table property `pipelines.reset.allowed` set to `false`. That table gets an incremental refresh ([`DatasetManager.scala`](https://github.com/apache/spark/blob/v4.3.0/sql/pipelines/src/main/scala/org/apache/spark/sql/pipelines/graph/DatasetManager.scala#L759-L790)). The source reads this property, but the programming guide does not show it.
+
+## Which known issues affect rebuilds and reruns?
+
+Two issues affect rebuilds and reruns on released versions:
+
+- On Iceberg, a full refresh of the pipeline adds a delete snapshot to each table. Downstream streaming flows then fail with `Cannot process delete snapshot` ([SPARK-62029](https://issues.apache.org/jira/browse/SPARK-62029), open).
+- A flow that reads another pipeline dataset through an eagerly analyzed operator loses that dependency after the first run. Such operators are `withColumn`, `withColumnRenamed`, `na.fill`, `na.drop` and `withWatermark`. The flow can then write no rows, and the run still shows success. [SPARK-62332](https://issues.apache.org/jira/browse/SPARK-62332) has a fix for a future Spark release (fix version 4.5.0). Every released version, up to Spark 4.3.0, still has this bug. [SPARK-60555](https://issues.apache.org/jira/browse/SPARK-60555) is the same bug, resolved as a duplicate.
+
+CAUTION: On a read of another pipeline dataset, use only operators such as `where` and `select`. Examine the output after the second run, not only after the first run.
+
+For a clean rerun, use an empty directory and remove its `spark-warehouse/` and `storage/` directories first.
+
+## Frequently asked questions
+
+**Why does my backfill reprocess everything?**
+
+In SDP, two operations read all of the source again. A materialized view truncates and recomputes its full query on every run. A `--full-refresh` of a streaming table deletes its data and checkpoints, then reads the source from the start. To process only new data, use streaming tables, and give `--full-refresh` only the datasets that need a rebuild.
+
+**Does Apache Spark Declarative Pipelines (SDP) support MERGE?**
+
+For keyed change data, yes. From Spark 4.2, Auto CDC merges a change stream into a streaming table. A general `MERGE INTO` statement is not a pipeline statement. Run it as a Spark SQL job on a table outside the pipeline.
+
+**Can SDP overwrite one partition or one day of data?**
+
+No. Spark 4.3 rejects `INSERT OVERWRITE` flows and partition specs. A dynamic `INSERT OVERWRITE` on an Iceberg table outside the pipeline does this work. Then the pipeline reads the result.
+
+**How is historical data backfilled into an SDP streaming table?**
+
+A full refresh of the streaming table reads the source from the start, if the source still has the history. The public API has no one-time batch flow. For other history, load it into a different Iceberg table with a Spark SQL job.
+
+**Is dbt better than SDP for incremental batch models?**
+
+For partition overwrites and time-range backfills, dbt-spark has `insert_overwrite` and `microbatch` strategies ([dbt Spark configurations](https://docs.getdbt.com/reference/resource-configs/spark-configs), checked 2026-12-17). Open-source SDP 4.3 has no `INSERT OVERWRITE` flow and no one-time backfill flow. SDP adds streaming ingestion and Auto CDC in the same pipeline as the transformations.
+
+## See also
+
+- [Are materialized views in Apache Spark Declarative Pipelines incremental?](https://openlakehouse.io/blog/apache-spark/sdp-materialized-views-incremental)
+- [Spark Declarative Pipelines with Apache Iceberg](https://wiki.openlakehouse.io/wiki/Spark_Declarative_Pipelines_with_Apache_Iceberg) (wiki)
+- [Spark Declarative Pipelines programming guide (Spark 4.3.0)](https://spark.apache.org/docs/4.3.0/declarative-pipelines-programming-guide.html)
+- [Iceberg Spark writes](https://iceberg.apache.org/docs/latest/spark-writes/)
