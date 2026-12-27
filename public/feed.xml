@@ -6,7 +6,22 @@
     <description>Release notes, tutorials, and deep dives on Delta Lake, Apache Iceberg, Unity Catalog, MLflow, and Apache Spark.</description>
     <language>en</language>
     <atom:link href="https://openlakehouse.io/feed.xml" rel="self" type="application/rss+xml" />
-    <lastBuildDate>Wed, 16 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <lastBuildDate>Sun, 27 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <item>
+      <title>VARIANT Goes Full CRUD</title>
+      <link>https://geiralstad.substack.com/p/variant-goes-full-crud</link>
+      <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/variant-goes-full-crud</guid>
+      <pubDate>Sun, 27 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Editing semi-structured data in place with Apache Spark 4.3: create, read, update and delete fields in a VARIANT column, and avoid the null that erases a whole document. Originally published by Geir Alstad: https://geiralstad.substack.com/p/variant-goes-full-crud</description>
+      <dc:creator>Geir Alstad</dc:creator>
+      <category>Apache Spark</category>
+      <category>spark</category>
+      <category>variant</category>
+      <category>semi-structured-data</category>
+      <category>pyspark</category>
+      <category>xml</category>
+      <category>databricks</category>
+    </item>
     <item>
       <title>Unity Catalog storage — credentials, external locations, and managed storage</title>
       <link>https://unitycatalog.io/blogs/unity-catalog-storage/</link>

@@ -1,0 +1,491 @@
+---
+title: "VARIANT Goes Full CRUD"
+date: 2026-12-27
+authors: [geir-alstad]
+excerpt: "Editing semi-structured data in place with Apache Spark 4.3: create, read, update and delete fields in a VARIANT column, and avoid the null that erases a whole document."
+tags: [spark, variant, semi-structured-data, pyspark, xml, databricks]
+include: [blog]
+kind: post
+series: variant-in-spark-4-3
+seriesPart: 3
+originalUrl: "https://geiralstad.substack.com/p/variant-goes-full-crud"
+originalPublisher: "Geir Alstad"
+---
+
+import img1 from "./spark-4-3-variant-3-figure-1-overview.png";
+import img2 from "./spark-4-3-variant-3-figure-2-composability.png";
+import img3 from "./spark-4-3-variant-3-figure-3-conversion.png";
+import img4 from "./spark-4-3-variant-3-figure-4-create.png";
+import img5 from "./spark-4-3-variant-3-figure-5-read.png";
+import img6 from "./spark-4-3-variant-3-figure-6-update.png";
+import img7 from "./spark-4-3-variant-3-figure-7-delete.png";
+import img8 from "./spark-4-3-variant-3-figure-8-null.png";
+import img9 from "./spark-4-3-variant-3-figure-9-repair.png";
+
+*Originally published on [Geir Alstad](https://geiralstad.substack.com/p/variant-goes-full-crud), my Substack.*
+
+*Spark 4.3 offers five editing functions to VARIANT. Together they turn a read-only format into a fully editable type. The main caveat is that we must treat empty values with care.*
+
+Semi-structured data is easy to store and used to be painful to update, but with Spark 4.3 you are finally able to edit VARIANT in place. In this article I will introduce a synthetic dataset modelled on real insurance data and go through how each CRUD verb corresponds to Spark functionality, then show how null values can silently erase a whole document. Finally, I will compose the verbs into a repair of a whole document.
+
+I started using VARIANT in production in Databricks workflows in the summer of 2025. I realised that `from_xml(column, 'variant')` solved two major problems for me and the data team in [Gabler AS](https://gabler.no/): automatic schema inference and type conversion at run time.
+
+But another, possibly greater, advantage is the run-time schema functions that VARIANT provides. These functions allowed me to consistently transform the implicit XML documents stored in our source case working system into familiar tables that our analysts can utilise in their work.
+
+I ended the previous article by asking whether it CRUDs. Up to Spark 4.2, the answer was a clear **no**! CRUD (Create, Read, Update, Delete) is shorthand for the primary functional contract any store of data must adhere to. Previously a VARIANT could be created and read, but updating one or several fields involved converting to either JSON, String or there and back again through a map. All of which could cause data loss, extra compute and (potentially) downtime.
+
+Taken as a whole, the functions added to Spark 4.3 enable full editing of semi-structured data in VARIANT.
+
+<Figure src={img1} alt="A grid of the four verbs, create, read, update and delete, with their functions. For each it shows what happens when the path exists, when it is missing, and in the try_ form, with two rules beneath them." caption="Figure 1: CRUD for semi-structured data in Spark VARIANT. Which action each verb performs when the path to the data exists, when it is missing and in its try_ form, and the two conditions that bind them." />
+
+## A CRUD-dy document
+
+I introduced conversion of a toy document to VARIANT in my previous post:
+
+[Assembling the VARIANT Workbench](https://geiralstad.substack.com/p/assembling-the-variant-workbench)
+
+It was built to demonstrate simple conversion, but production documents are anything but tidy. Undocumented, changing schemas are the norm with flexible data types and ragged entries. To make things worse, it is often not possible to know which fields are nullable and fields may play multiple roles in the source system. This amounts to an unknowable contract only visible at read time.
+
+In an effort to make things a little more production-like, this article reintroduces the XML transformation paths with a document shape inspired by a contract I deal with every day, a flattened XML string originally intended to be parsed by Excel. Nevertheless, the shape has some interesting properties, and VARIANT became a saviour for my team.
+
+```python
+TASK_XML: str = """<SingleplexReport>
+    <CollectionNo>100001</CollectionNo>
+    <PolicyNo>0004711</PolicyNo>
+    <Parameters>
+        <Product_1><Type>string</Type><Value>OldAge</Value></Product_1>
+        <Reserve_1><Type>decimal</Type><Value>125.50</Value></Reserve_1>
+    </Parameters>
+    <Parameters>
+        <Product_1><Type>string</Type><Value>Disability</Value></Product_1>
+        <Reserve_1><Type></Type><Value></Value></Reserve_1>
+    </Parameters>
+    <Note></Note>
+</SingleplexReport>"""
+```
+
+The document consists of 4 nodes. `CollectionNo` identifies the batch, and acts as the header line. `PolicyNo` is a policy identifier, carries leading zeros and is closely related to customer number. `Parameters` is the more interesting object. It defines an inner flattened array, arriving in repeated groups.
+
+`Parameters` also shows an interesting feature of XML that may cause confusion: it does not have a native array data type. Arrays are typically specified as plural in XML, as in our case. But without a defined data type, XML schema inference cannot guarantee correctness when the array has only 1 row.
+
+Each inner field in `Parameters` is a numbered node, such as `Product_1` or `Reserve_1`, wrapped as a `{Type, Value}` pair. The wrapper is what Excel recognises as a cell, and each inner node becomes a column. The flattened index indicates that the source data is an array.
+
+Finally, `Note` is an unused node, modelled as void.
+
+## Composability: declarative thinking in code
+
+A core feature of Spark composability is the `transform` functionality. `transform` comes in two forms. [`DataFrame.transform`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.transform.html) chains named functions that take a dataframe and return one. [`pyspark.sql.functions.transform`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.transform.html) applies a function to every element of an array column, which is essentially the well-known lambda pattern from Python. The idea is to apply transformations on whole columns at a time.
+
+`transform` is the unsung hero of this series, as nearly everything that follows is built on it. Reusability via `transform` is ensured by connecting named functions and independent unit testing. Therefore, a changed requirement only affects one function at a time, and the functions can be folded into a readable plan. As a result we avoid a monolithic cell that keeps reassigning the dataframe. The functions also remain pure Spark, not relying on Python UDFs, which makes the execution faster and more horizontally scalable. Put succinctly, `transform` is vital to make Spark code achieve high cohesion and low coupling. The alternative is a notebook cell nobody dares to edit.
+
+<Figure src={img2} alt="Composability, in two panels. On the left, a monolithic cell keeps reassigning df: from_xml, a field read, a loop that adds columns with a UDF, and collect(). Three flags: no step has a name, so none can be tested alone; the UDF and collect() pull work out of the engine; the loop grows the plan one column at a time. On the right, the same idea composed along three paths: DataFrame to DataFrame with rows.transform(convert_xml_to_variant, &quot;xml&quot;); Column to Column with two nested variant_delete calls; element to element with F.transform over the parameter groups and numbered_fields_to_arrays. Below, strict Pyright checks every step's types, and the pattern pays back as code that is modular, testable, maintainable, declarative, expressive over arrays and fast." caption="Figure 2: One pattern, three paths. A named function takes a type and returns the same type." />
+
+### Composing the conversion 
+
+Conversion is the same [`from_xml`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.from_xml.html) call as before, with `"variant"` as the schema. The result is a Spark dataframe, `doc`, with the converted VARIANT stored in column `v`. Every subsequent example operates on this column. The original XML is kept alongside the converted document in column `xml`. Finally, `path` is a placeholder column reserved for later use.
+
+The code given below shows the canonical transformation chain, starting with `.transform()`. The chain needs a dataframe to begin with. `task_xml_dataframe()` returns the XML document above, held in the constant `TASK_XML`, as a single row. `create_dataframe_from_rows` is a thin wrapper around Spark's own `createDataFrame`, there only to satisfy the strict type checking from the previous article. In your own code, `spark.createDataFrame` does the same job.
+
+```python
+def task_xml_dataframe() -> DataFrame:
+    """
+    Returns the document as one row, in columns xml and path. This
+    function is used to simplify the call chain and keep the code
+    more DRY.
+    """
+    rows: list[tuple[str, str]] = [(TASK_XML, "$.Parameters[1].Status_1")]
+    return create_dataframe_from_rows(rows, ["xml", "path"])
+```
+
+The conversion is the first named step. In the code below I use the `DataFrame.select()` rather than `withColumn()` since it is more efficient when adding many columns. In this example it does not matter.
+
+```python
+def convert_xml_col_to_variant(xml_col: Column, alias: str = "v") -> Column:
+    """
+    This function takes a column and returns a column. The
+    objective is to facilitate unit testing and composability.
+    """
+    return F.from_xml(xml_col, "variant").alias(alias)
+
+
+def convert_xml_to_variant(source: DataFrame, xml_col: str = "xml", variant_col: str = "v") -> DataFrame:
+    """
+    Convert XML string to VARIANT. With composable column extension.
+    """
+    return source.select("*", convert_xml_col_to_variant(F.col(xml_col), variant_col))
+```
+
+Having defined the core transformation we can compose the document conversion.
+
+```python
+doc: DataFrame = task_xml_dataframe().transform(convert_xml_to_variant, "xml")
+v: Column = F.col("v")
+
+doc.select(v.alias("original")).show(truncate=False)
+```
+
+```text
++--------------------------------------- …
+|original
++--------------------------------------- …
+|{"CollectionNo":100001,"Note":null,"Parameters":[{"Product_1":{"Type":"string","Value":"OldAge"},"Reserve_1":{"Type":"decimal","Value":125.5}},{"Product_1":{"Type":"string","Value":"Disability"},"Reserve_1":{"Type":null,"Value":null}}],"PolicyNo":4711}|
++--------------------------------------- …
+```
+
+The output shows how the transformation works and some possible gotchas to be aware of. The root element has been removed and the two `Parameters` groups became an array. The empty elements became VARIANT null, while `Reserve` lost its trailing zero. Truncation of trailing zeros is harmless. But be mindful of `PolicyNo` that lost leading zeros. This is an information loss and demonstrates the leading zero trap. We will repair this data quality problem in the Update section.
+
+>**A word of caution:** For those of us who write decimals with a comma, there is another serious data quality issue lurking in real world data. The string `125,50` in the XML silently becomes `12550`. Similarly `1.234,56` becomes `1.23456`.
+>
+>These issues may be rare in practice, but data that has ventured into the wild west of Excel may be affected. If your source uses commas, you can pass its `locale` to `from_xml`, such as `{"locale": "de-DE"}`. But be careful, since the standard decimal such as `125.50` becomes `12550`. Moral: know your locale!
+
+One call to `from_xml`, and quite a lot has happened to the document.
+
+<Figure src={img3} alt="The task as an XML string in a column on the left, and as VARIANT after from_xml on the right, annotated line by line. The root element SingleplexReport is removed. The empty Note element becomes a VARIANT null. The repeated Parameters element becomes an array. 125.50 becomes 125.5, which is harmless. The unused node becomes a wrapper of nulls. The policy number 0004711 becomes the number 4711, and its zeros are lost. A footer explains that lower-case null is a VARIANT null stored inside the document, while upper-case NULL is SQL's missing value, which the editing functions treat very differently." caption="Figure 3: Output of semi-structured conversion on our document. Everything in the rest of this article edits or reads this VARIANT." />
+
+## Four verbs and a NULL
+
+### Create
+
+`variant_insert` updates the VARIANT with new information. Adding a data path amounts to adding a field while adding paths through new objects creates them at write time. Relatedly, adding an array element shifts later elements to the right, and pads with nulls if the position exceeds the array's current size.
+
+However, the path need not be a literal. The final example derives it from the `path` column. So, assuming we know *something* about the paths, we can use this information to build paths from metadata. I exemplify this by adding a disbursement status node to the second group.
+
+```python
+group: Column = F.from_xml(F.lit("<Parameters><Product_1><Type>string</Type><Value>Survivor</Value></Product_1></Parameters>"), "variant")
+active: Column = F.from_xml(F.lit("<Status_1><Type>string</Type><Value>Active</Value></Status_1>"), "variant")
+
+doc.select(
+    F.variant_insert(v, "$.Status", F.lit("Completed")).alias("new_field"),
+    F.variant_insert(v, "$.Audit.Source.System", F.lit("Backoffice")).alias("nested_autocreate"),
+    F.variant_insert(v, "$.Parameters[1]", group).alias("array_insert_shifts"),
+    F.variant_insert(v, "$.Parameters[3]", group).alias("array_insert_pads"),
+    F.variant_insert(v, F.col("path"), active).alias("path_from_column"),
+).show(vertical=True, truncate=False)
+
+try:
+    doc.select(F.variant_insert(v, "$.CollectionNo", F.lit(100002))).collect()
+except Exception as exc:
+    print("variant_insert on an existing field fails as expected:", str(exc).splitlines()[0].split(" SQLSTATE")[0])
+```
+
+```text
+-RECORD 0------------------------------- …
+ new_field           | {"CollectionNo":100001,"Note":null,"Parameters":[{"Product_1":{"Type":"string","Value":"OldAge"},"Reserve_1":{"Type":"decimal","Value":125.5}},{"Product_1":{"Type":"string","Value":"Disability"},"Reserve_1":{"Type":null,"Value":null}}],"PolicyNo":4711,"Status":"Completed"}
+ nested_autocreate   | {"Audit":{"Source":{"System":"Backoffice"}},"CollectionNo":100001,"Note":null,"Parameters":[{"Product_1":{"Type":"string","Value":"OldAge"},"Reserve_1":{"Type":"decimal","Value":125.5}},{"Product_1":{"Type":"string","Value":"Disability"},"Reserve_1":{"Type":null,"Value":null}}],"PolicyNo":4711}
+ array_insert_shifts | {"CollectionNo":100001,"Note":null,"Parameters":[{"Product_1":{"Type":"string","Value":"OldAge"},"Reserve_1":{"Type":"decimal","Value":125.5}},{"Product_1":{"Type":"string","Value":"Survivor"}},{"Product_1":{"Type":"string","Value":"Disability"},"Reserve_1":{"Type":null,"Value":null}}],"PolicyNo":4711}
+ array_insert_pads   | {"CollectionNo":100001,"Note":null,"Parameters":[{"Product_1":{"Type":"string","Value":"OldAge"},"Reserve_1":{"Type":"decimal","Value":125.5}},{"Product_1":{"Type":"string","Value":"Disability"},"Reserve_1":{"Type":null,"Value":null}},null,{"Product_1":{"Type":"string","Value":"Survivor"}}],"PolicyNo":4711}
+ path_from_column    | {"CollectionNo":100001,"Note":null,"Parameters":[{"Product_1":{"Type":"string","Value":"OldAge"},"Reserve_1":{"Type":"decimal","Value":125.5}},{"Product_1":{"Type":"string","Value":"Disability"},"Reserve_1":{"Type":null,"Value":null},"Status_1":{"Type":"string","Value":"Active"}}],"PolicyNo":4711}
+
+variant_insert on an existing field fails as expected: [VARIANT_DUPLICATE_KEY] Failed to build variant because of a duplicate object key `CollectionNo`.
+```
+
+`variant_insert` does not overwrite existing keys. Inserting at `$.CollectionNo`, which exists, raises `VARIANT_DUPLICATE_KEY`. The net result is a fail-fast pipeline, a feature I prefer in production.
+
+To add elements at the end of an array, whatever its length, there is `variant_array_append`. It suits parameter groups, which may get inserted in arrays with no fixed array position.
+
+```python
+doc.select(
+    F.variant_array_append(v, "$.Parameters", group).alias("append_a_group"),
+    F.variant_array_append(v, "$.Attachments", F.lit("letter.pdf")).alias("append_missing_is_noop"),
+).show(vertical=True, truncate=False)
+
+try:
+    doc.select(F.variant_array_append(v, "$.CollectionNo", group)).collect()
+except Exception as exc:
+    print("variant_array_append on a non-array fails as expected:", str(exc).splitlines()[0].split(" SQLSTATE")[0])
+```
+
+```text
+-RECORD 0------------------------------- …
+ append_a_group         | {"CollectionNo":100001,"Note":null,"Parameters":[{"Product_1":{"Type":"string","Value":"OldAge"},"Reserve_1":{"Type":"decimal","Value":125.5}},{"Product_1":{"Type":"string","Value":"Disability"},"Reserve_1":{"Type":null,"Value":null}},{"Product_1":{"Type":"string","Value":"Survivor"}}],"PolicyNo":4711}
+ append_missing_is_noop | {"CollectionNo":100001,"Note":null,"Parameters":[{"Product_1":{"Type":"string","Value":"OldAge"},"Reserve_1":{"Type":"decimal","Value":125.5}},{"Product_1":{"Type":"string","Value":"Disability"},"Reserve_1":{"Type":null,"Value":null}}],"PolicyNo":4711}
+
+variant_array_append on a non-array fails as expected: [VARIANT_PATH_TYPE_MISMATCH] The path '$.CollectionNo' is incompatible with the variant value at '$.CollectionNo' in `variant_array_append`.
+```
+
+The function is strict about a matching target and lenient when missing. Appending to a number raises `VARIANT_PATH_TYPE_MISMATCH`, and so does appending to a lone parameter group, since it arrives as an object and not as an array. Appending to a missing path returns the document unchanged. We can add a new field, a new node or a whole new group, without overwriting what is already there.
+
+<Figure src={img4} alt="Three versions of the task document. variant_insert with the path $.Status adds Status: Completed at the top level. variant_insert with a path taken from a column adds Status_1 to the second parameter group. variant_insert at $.CollectionNo, which already exists, fails with VARIANT_DUPLICATE_KEY." caption="Figure 4: Create. Adding new information to an existing document." />
+
+### Read
+
+`variant_get` takes a JSONPath argument and a target type. A missing path gives SQL `NULL`. [JSONPath](https://www.rfc-editor.org/info/rfc9535/) is a query language for selecting and extracting parts of a document directly inspired by XPath. [`try_variant_get`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.try_variant_get.html) also returns `NULL`, rather than failing, when the cast is impossible. I have found that building paths at run time enables and promotes metadata selection and has reduced the amount of hard-coded dataframe operations we commit. An object can also be read whole, as `map<string,variant>`, or using `variant_explode` so its keys can be listed. We will explore this more fully in the coming articles, where field names are computed rather than stated.
+
+```python
+doc.select(
+    F.variant_get(v, "$.CollectionNo", "bigint").alias("collection_no"),
+    F.variant_get(v, "$.Parameters[0].Product_1.Value", "string").alias("product"),
+    F.variant_get(v, "$.Parameters[0].Reserve_1.Value", "decimal(29,17)").alias("reserve"),
+    F.variant_get(v, "$.PolicyNo", "string").alias("policy_no"),
+    F.try_variant_get(v, F.concat(F.lit("$.Parameters[1]."), F.lit("Product_1"), F.lit(".Value")), "string").alias("runtime_path"),
+    F.try_variant_get(v, "$.Parameters[0].Product_1.Value", "int").alias("impossible_cast_is_null"),
+    F.try_variant_get(v, "$.Parameters[2]", "variant").alias("missing_is_null"),
+).show(vertical=True, truncate=False)
+```
+
+```text
+-RECORD 0----------------------------------------
+ collection_no           | 100001
+ product                 | OldAge
+ reserve                 | 125.50000000000000000
+ policy_no               | 4711
+ runtime_path            | Disability
+ impossible_cast_is_null | NULL
+ missing_is_null         | NULL
+```
+
+The reserve is read as `decimal(29,17)`. There is nothing magical about this precision and scale, it is simply what our source system uses. The source is written in C#, whose `decimal` holds up to 29 significant digits, and actuaries like their decimals and 17 was probably deemed reasonable. I standardise on that in an effort to stay compliant. `PolicyNo` reaffirms the leading zero trap and shows that single data points are not enough. In short: reading can only reveal the damage, not fix it.
+
+<Figure src={img5} alt="Reads from the task document. variant_get returns CollectionNo as bigint 100001, the reserve as decimal(29,17) 125.50000000000000000, and the policy number as the string 4711, its zeros already lost. try_variant_get returns NULL for a missing path and for an impossible cast, and reads Disability through a path built at run time with concat." caption="Figure 5: Read. A path and a type in, a value or NULL out. The document is untouched." />
+
+### Update
+
+Next up is update, with [`variant_set`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.variant_set.html#pyspark.sql.functions.variant_set) being the new kid on the block. `variant_set` is an upsert, so it replaces the value if the path is there and adds it if it isn't. The value can be any expression that converts to VARIANT. That includes a sub-document converted with [`from_xml`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.from_xml.html), and a string read from the original XML with [`xpath_string`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.xpath_string.html). Thus, the function adds flexibility to semi-structured data handling in Spark.
+
+```python
+doc.select(
+    F.variant_set(v, "$.PolicyNo", F.xpath_string(F.col("xml"), F.lit("/SingleplexReport/PolicyNo"))).alias("repair_from_source"),
+    F.variant_set(v, "$.Parameters[0].Status_1", active).alias("upsert_nested"),
+    F.variant_set(v, "$.Parameters[1]", group).alias("replace_array_element"),
+).show(vertical=True, truncate=False)
+```
+
+```text
+-RECORD 0------------------------------- …
+ repair_from_source    | {"CollectionNo":100001,"Note":null,"Parameters":[{"Product_1":{"Type":"string","Value":"OldAge"},"Reserve_1":{"Type":"decimal","Value":125.5}},{"Product_1":{"Type":"string","Value":"Disability"},"Reserve_1":{"Type":null,"Value":null}}],"PolicyNo":"0004711"}
+ upsert_nested         | {"CollectionNo":100001,"Note":null,"Parameters":[{"Product_1":{"Type":"string","Value":"OldAge"},"Reserve_1":{"Type":"decimal","Value":125.5},"Status_1":{"Type":"string","Value":"Active"}},{"Product_1":{"Type":"string","Value":"Disability"},"Reserve_1":{"Type":null,"Value":null}}],"PolicyNo":4711}
+ replace_array_element | {"CollectionNo":100001,"Note":null,"Parameters":[{"Product_1":{"Type":"string","Value":"OldAge"},"Reserve_1":{"Type":"decimal","Value":125.5}},{"Product_1":{"Type":"string","Value":"Survivor"}}],"PolicyNo":4711}
+```
+
+The first column is the leading zero repair I mentioned earlier. The field reverts to a string and the contract has been re-established. But note, this is precisely where human inference, or at least some kind of *external* inference, is needed since the data alone is insufficiently precise. A string that looks like a number is a silent killer of future joins. That is also the practical case for keeping the original XML string for reference. `variant_insert` adds and refuses to overwrite, while `variant_set` overwrites, and adds when it must.
+
+<Figure src={img6} alt="Three versions of the task document after variant_set. The policy number changes from 4711 to the string 0004711, read from the original XML with xpath_string. A Status_1 node is added to the first parameter group because the path was missing. The second parameter group is replaced by a group holding only Product_1 Survivor." caption="Figure 6: Update. One function repairs, adds and replaces, depending on the path." />
+
+### Delete
+
+[`variant_delete`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.variant_delete.html#pyspark.sql.functions.variant_delete) removes an entire field or a single array element. From the example below we can see that deleting the second group's `Reserve_1` drops the unused node while deleting `$.Parameters[0]` removes the entire group. Another data quality problem that we have observed when working with these functions is that deleting a missing path is a silent no-op. That has proved convenient in many of our pipelines where some documents lack specific fields, but treacherous in a test where a typo may pass unnoticed.
+
+[`variant_strip_nulls`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.variant_strip_nulls.html#pyspark.sql.functions.variant_strip_nulls) traverses the whole document and does semantic data pruning and removes VARIANT nulls.
+
+```python
+doc.select(
+    F.variant_delete(v, "$.Note").alias("delete_field"),
+    F.variant_delete(v, "$.Parameters[1].Reserve_1").alias("delete_nested"),
+    F.variant_delete(v, "$.Parameters[0]").alias("delete_array_element"),
+    F.variant_delete(v, "$.Parameters[0].Reserve_2").alias("delete_missing_is_noop"),
+    F.variant_strip_nulls(v).alias("strip_nulls"),
+).show(vertical=True, truncate=False)
+```
+
+```text
+-RECORD 0------------------------------- …
+ delete_field           | {"CollectionNo":100001,"Parameters":[{"Product_1":{"Type":"string","Value":"OldAge"},"Reserve_1":{"Type":"decimal","Value":125.5}},{"Product_1":{"Type":"string","Value":"Disability"},"Reserve_1":{"Type":null,"Value":null}}],"PolicyNo":4711}
+ delete_nested          | {"CollectionNo":100001,"Note":null,"Parameters":[{"Product_1":{"Type":"string","Value":"OldAge"},"Reserve_1":{"Type":"decimal","Value":125.5}},{"Product_1":{"Type":"string","Value":"Disability"}}],"PolicyNo":4711}
+ delete_array_element   | {"CollectionNo":100001,"Note":null,"Parameters":[{"Product_1":{"Type":"string","Value":"Disability"},"Reserve_1":{"Type":null,"Value":null}}],"PolicyNo":4711}
+ delete_missing_is_noop | {"CollectionNo":100001,"Note":null,"Parameters":[{"Product_1":{"Type":"string","Value":"OldAge"},"Reserve_1":{"Type":"decimal","Value":125.5}},{"Product_1":{"Type":"string","Value":"Disability"},"Reserve_1":{"Type":null,"Value":null}}],"PolicyNo":4711}
+ strip_nulls            | {"CollectionNo":100001,"Parameters":[{"Product_1":{"Type":"string","Value":"OldAge"},"Reserve_1":{"Type":"decimal","Value":125.5}},{"Product_1":{"Type":"string","Value":"Disability"},"Reserve_1":{}}],"PolicyNo":4711}
+```
+
+Look closely at the last line. We see that the note is gone but the unused node, or wrapper, remains. It survives as the husk `"Reserve_1":{}`. As mentioned previously, our document models a flattened report to be exposed as Excel sheets. Therefore empty wrappers become empty cells in this report, ensuring all columns exist on the sheet. But as with all production documents, the exception is the rule. Caution is advised when deleting nodes.
+
+<Figure src={img7} alt="Three versions of the task document. variant_delete at $.Note removes the note. variant_delete at the second group's Reserve_1 removes the unused node. variant_strip_nulls removes the note but leaves the unused node as an empty object, Reserve_1: {}." caption="Figure 7: Delete. Fields and nodes are dropped while stripping nulls leaves empty wrappers in the VARIANT." />
+
+### There is null life in the void
+
+Empty values are often challenging to model properly, in particular when schema evolution is involved. VARIANT nulls are values without a type so typing per cell can be deferred. On the other hand, SQL `NULL`s have undefined values but the type must nevertheless be specified. Correspondingly, the editing functions treat them very differently.
+
+If any argument to `variant_insert`, `variant_set` or `variant_array_append` is SQL `NULL`, the whole response is `NULL`. Only `variant_delete` is forgiving, as it skips a `NULL` path. Crucially, this affects not just the field but the entire document. To illustrate a VARIANT null we convert an empty element, `<Value/>`, just as the source would have sent it. But this flexibility comes at a price.
+
+```python
+doc.select(
+    F.variant_set(v, "$.Parameters[0].Reserve_1.Value", F.lit(None)).alias("sql_null_wipes_document"),
+    F.variant_set(v, "$.Parameters[0].Reserve_1.Value", F.from_xml(F.lit("<Value/>"), "variant")).alias("variant_null_is_stored"),
+).show(vertical=True, truncate=False)
+```
+
+```text
+-RECORD 0------------------------------- …
+ sql_null_wipes_document | NULL
+ variant_null_is_stored  | {"CollectionNo":100001,"Note":null,"Parameters":[{"Product_1":{"Type":"string","Value":"OldAge"},"Reserve_1":{"Type":"decimal","Value":null}},{"Product_1":{"Type":"string","Value":"Disability"},"Reserve_1":{"Type":null,"Value":null}}],"PolicyNo":4711}
+```
+
+The first line reads as *clear the reserve*, but the engine erases the entire object. In a pipeline such unintended mistakes are easy to make, especially if the conditions are rare. SQL `NULL`s are silent conditions from a missing column or a failed cast, but the output looks like ordinary sparse data.
+
+Null handling is the clearest gain from switching to automatic schema inference in my experience. To begin with we tried to infer the global schema by sampling or ElementTree traversals. Both approaches failed and we struggled with partial document conversion and no clear recourse. Being fooled by missing documents was, and sometimes still is, a practical problem since it is hard to separate legitimately missing documents from mangled nulls. Having a stable null-handler is vital for production work, especially in regulated industries like ours.
+
+A helper function [`is_variant_null`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.is_variant_null.html) exists to aid when working with nulls. This function is true only for a VARIANT null stored in the document. Missing paths give SQL `NULL`, and the function returns false.
+
+```python
+doc.select(
+    F.is_variant_null(F.variant_get(v, "$.Note", "variant")).alias("variant_null"),
+    F.is_variant_null(F.variant_get(v, "$.Nope", "variant")).alias("missing_path"),
+    F.variant_get(v, "$.Nope", "variant").isNull().alias("missing_path_is_sql_null"),
+).show(vertical=True, truncate=False)
+```
+
+```text
+-RECORD 0------------------------- …
+ variant_null             | true
+ missing_path             | false
+ missing_path_is_sql_null | true
+```
+
+All `try_` versions of the update functions also hide the same `NULL` behaviour. As a result, care should be used when defending against null with [`try_variant_insert`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.try_variant_insert.html#pyspark.sql.functions.try_variant_insert), [`try_variant_set`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.try_variant_set.html#pyspark.sql.functions.try_variant_set) and [`try_variant_array_append`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.try_variant_array_append.html#pyspark.sql.functions.try_variant_array_append). They return SQL `NULL` where the plain ones raise errors.
+
+```python
+doc.select(
+    F.try_variant_insert(v, "$.CollectionNo", F.lit(100002)).alias("try_insert_existing_field"),
+    F.try_variant_array_append(v, "$.CollectionNo", group).alias("try_append_to_non_array"),
+).show(vertical=True, truncate=False)
+```
+
+```text
+-RECORD 0-------------------------
+ try_insert_existing_field | NULL
+ try_append_to_non_array   | NULL
+```
+
+The difference between a null and a `NULL` is the difference between an empty field and no document.
+
+<Figure src={img8} alt="The same variant_set call on the task document, twice. With an empty XML element converted by from_xml, the first group's reserve value becomes a VARIANT null and the rest of the task is unchanged. With lit(None), a SQL NULL, every line of the task is struck out and the result is NULL: the whole task is lost." caption="Figure 8: The null. Two calls that look very similar but one stores a null inside the document, the other causes the whole document to disappear." />
+
+## CRUD and compose
+
+On their own these functions are small steps, almost negligible. Together, they enable and facilitate composition. Each function takes a document and returns a predictable result, so they nest and fold like any other Spark expression. Therefore, an edit is a statement about the document you want, not a procedure that performs operations. That is the declarative thinking from the previous article, now available on the document.
+
+The following example shows how we can add composability to the conversion of our canonical document. Each step works row by row, so the chain does not need shuffling.
+
+```python
+def set_from_xml(document: Column, path: str, xml: Column, xpath: str) -> Column:
+    """
+    Set the value at path to the text found at xpath in the original XML.
+    This function uses the source xml string and exemplifies why it's
+    helpful to keep the original data. This process is also the medallion
+    architecture in miniature.
+    """
+    return F.variant_set(document, path, F.xpath_string(xml, F.lit(xpath)))
+
+
+def delete_if_null(document: Column, path: str, original: Column, child: str = "") -> Column:
+    """
+    Delete path, but only where it, or its child, is a VARIANT null. This is
+    useful when you want to perform surgical deletes. The check reads the
+    original column, so the document is used only once. Note: array positioning
+    matters! Do not use it after a step that moves array positions.
+    """
+    is_empty: Column = F.is_variant_null(F.variant_get(original, path + child, "variant"))
+    return F.variant_delete(document, F.when(is_empty, path))
+
+
+def insert_value(document: Column, path: str, value: str) -> Column:
+    """
+    Add value at path, and fail if the key exists. Mainly added to show
+    how we can wrap core functionality in a Python function to generalise
+    usage with composable dataframe logic. Note: we do not rely on Python UDFs.
+    """
+    return F.variant_insert(document, path, F.lit(value))
+```
+
+`delete_if_null` performs conditional deletes, so a reserve or a note with a value is kept. Repairing documents is then simply the list of its steps as follows.
+
+```python
+def repair_document(source: DataFrame) -> DataFrame:
+    """Compose the column functions into one new column, repaired."""
+    with_policy_no: Column = set_from_xml(F.col("v"), "$.PolicyNo", F.col("xml"), "/SingleplexReport/PolicyNo")
+    without_reserve: Column = delete_if_null(with_policy_no, "$.Parameters[1].Reserve_1", F.col("v"), ".Value")
+    without_note: Column = delete_if_null(without_reserve, "$.Note", F.col("v"))
+    with_status: Column = insert_value(without_note, "$.Status", "Repaired")
+    return source.select("*", with_status.alias("repaired"))
+
+
+repaired: DataFrame = doc.transform(repair_document)
+repaired.select("repaired").show(vertical=True, truncate=False)
+```
+
+```text
+-RECORD 0------------------------------- …
+ repaired | {"CollectionNo":100001,"Parameters":[{"Product_1":{"Type":"string","Value":"OldAge"},"Reserve_1":{"Type":"decimal","Value":125.5}},{"Product_1":{"Type":"string","Value":"Disability"}}],"PolicyNo":"0004711","Status":"Repaired"}
+```
+
+Repairing the document in four small steps:
+
+<Figure src={img9} alt="Before and after. On the left, the task document as converted, with three problems flagged: Note is null, the second group's Reserve_1 is an unused node of nulls, and PolicyNo is the number 4711 with its zeros lost. On the right, the same task after one function, repair_document, which chains four steps: set_from_xml, delete_if_null twice and insert_value: Note and the unused node are gone, PolicyNo is the string 0004711 again, and Status is Repaired. Below, two routes: before Spark 4.3, each edit left VARIANT for text or a map, was spliced and parsed again; in Spark 4.3, one chain of named steps goes from VARIANT to VARIANT." caption="Figure 9: What CRUD composition solves. The converter's damage, repaired by one chain of named steps without type conversion." />
+
+## The end is just the beginning
+
+I end this article by noting what is left to do. As I mentioned earlier, a lone group is inferred as an object, not as an array with one row. The example below converts a document with a single `Parameters` group and reads the same path from both documents.
+
+```python
+lone_group: Column = F.from_xml(
+    F.lit("<SingleplexReport><Parameters><Product_1><Type>string</Type><Value>OldAge</Value></Product_1></Parameters></SingleplexReport>"),
+    "variant",
+)
+
+doc.select(
+    lone_group.alias("lone_group"),
+    F.variant_get(v, "$.Parameters[0].Product_1.Value", "string").alias("read_from_two_groups"),
+    F.variant_get(lone_group, "$.Parameters[0].Product_1.Value", "string").alias("read_from_lone_group"),
+).show(vertical=True, truncate=False)
+```
+
+```text
+-RECORD 0------------------------------- …
+ lone_group           | {"Parameters":{"Product_1":{"Type":"string","Value":"OldAge"}}}
+ read_from_two_groups | OldAge
+ read_from_lone_group | NULL
+```
+
+The lone group is not an array, so `$.Parameters[0]` finds nothing and gives SQL `NULL`. The value is there, but the path does not lead to it and returns null. Adding insult to injury, nodes are numbered rather than listed and empty wrappers linger.
+
+The rest of the series will mitigate these problems. The next article reads the shape of the data, composes the edits inside higher-order functions and reshapes whole documents.
+
+## FAQ
+
+### Do the editing functions change the stored document?
+
+No. Each is an expression that returns a new value, much like [`upper`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.upper.html#pyspark.sql.functions.upper) on a string. Nothing changes in the table until the result is written back. Mutations are in-memory only.
+
+### `variant_insert` or `variant_set`?
+
+I generally prefer `variant_insert` since my general stance is that update should fail rather than overwrite. You may disagree if you run CDC-based pipelines and the upsert should be done on parts of the document. Use `variant_set` when you don't mind either way.
+
+### Why did my whole document turn into `NULL`?
+
+As a general rule you supply an argument to an edit as SQL `NULL`. Typically it is a computed value from a missing column or a failed cast, with resulting data loss. The other suspect is a `try_` edit that would otherwise have raised an exception. See the question below.
+
+### When is a `try_` edit a good idea?
+
+You should only use these where losing the document is acceptable. The `try_` versions will rarely fail, except when accessing malformed paths, but they return null as default. Case in point, `try_variant_get` simply returns a null value when a cast fails. Worse, `try_variant_insert`, `try_variant_set` and `try_variant_array_append` lose the whole document. My advice is to let the pipeline fail early and loudly.
+
+### Is it safe to re-run an edit?
+
+For the most part. The primary condition to bear in mind is that the path points to a field. The basic edit functions, `variant_set` and `variant_delete`, return the same document. `variant_insert` fails, since the second call encounters an existing key. Handling array positions is more nuanced. Deleting `$.Parameters[0]` twice removes two groups since the remaining elements move up the array, and inserting at a position or appending adds the value, and moves existing elements correspondingly.
+
+### How do I save a null in a document?
+
+Simple, by saving a document that contains a null. Please note, a `lit(None)` is not the same. Similarly, empty XML elements also work, as in `from_xml(lit("<Value/>"), "variant")`. By using these techniques you can save nulls in semi-structured documents stored as VARIANT.
+
+### Can I get my leading zeros back?
+
+Not if you used automatic schema inference, that information is lost. However, if you kept the source column as I suggest, you can retrieve it from the source. You can read the value with `xpath_string` and put it back with `variant_set`. Another possibility is if you have external knowledge about the field. This remains the default for us.
+
+### How do I catch a typo in a path I delete?
+
+It is difficult to impossible by default. `variant_delete` on a missing path returns the document itself. One potential avenue is to check the path using `try_variant_get` or compare the document before and after. Generally, the same advice as above applies.
+
+### Can the path differ from row to row?
+
+Yes, and this is a key insight for us in production. We generate paths dynamically from the data as it arrives. This feature, in combination with Delta Lake schema evolution techniques allows flexible schemas that can change with very little human intervention. Notably, path can be any string expression, such as a column or a [`concat`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.concat.html). I will explore this feature in detail in the next article.
+
+### Where do the functions run?
+
+All code has been tested both on open-source Spark 4.3 running in WSL, and on Databricks both on serverless and on Runtime 19. The examples yield the same results on both platforms.
+
+## Sources
+
+- Spark 4.3 editing functions, PySpark reference: [`variant_insert`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.variant_insert.html), [`variant_array_append`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.variant_array_append.html), [`variant_set`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.variant_set.html), [`variant_delete`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.variant_delete.html), [`variant_strip_nulls`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.variant_strip_nulls.html).
+- Reading and inspecting: [`variant_get`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.variant_get.html), [`try_variant_get`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.try_variant_get.html), [`is_variant_null`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.is_variant_null.html).
+- Converting and reading XML: [`from_xml`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.from_xml.html), [`xpath_string`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.xpath_string.html).
+- Composability: [`DataFrame.transform`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.transform.html) and [`transform`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.transform.html), PySpark reference.
+- Geir Alstad, [VARIANT: a Shape-Shifting Data Type](https://geiralstad.substack.com/p/variant-a-shape-shifting-data-type)
+- Geir Alstad, [Assembling the VARIANT Workbench](https://geiralstad.substack.com/p/assembling-the-variant-workbench)
