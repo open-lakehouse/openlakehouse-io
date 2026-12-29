@@ -26,7 +26,7 @@ import img9 from "./spark-4-3-variant-3-figure-9-repair.png";
 
 *Spark 4.3 offers five editing functions to VARIANT. Together they turn a read-only format into a fully editable type. The main caveat is that we must treat empty values with care.*
 
-Semi-structured data is easy to store and used to be painful to update, but with Spark 4.3 you are finally able to edit VARIANT in place. In this article I will introduce a synthetic dataset modelled on real insurance data and go through how each CRUD verb corresponds to Spark functionality, then show how null values can silently erase a whole document. Finally, I will compose the verbs into a repair of a whole document.
+Semi-structured data is easy to store and *used* to be painful to update, but with Spark 4.3 you are finally able to edit VARIANT in place. In this article I will introduce a synthetic dataset modelled on real insurance data and go through how each CRUD verb corresponds to Spark functionality, then show how null values can silently erase a whole document. Finally, I will compose the verbs into a repair of a whole document.
 
 I started using VARIANT in production in Databricks workflows in the summer of 2025. I realised that `from_xml(column, 'variant')` solved two major problems for me and the data team in [Gabler AS](https://gabler.no/): automatic schema inference and type conversion at run time.
 
