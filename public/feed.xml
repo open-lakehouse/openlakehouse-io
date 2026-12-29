@@ -129,7 +129,7 @@
       <link>https://geiralstad.substack.com/p/assembling-the-variant-workbench</link>
       <guid isPermaLink="false">https://openlakehouse.io/blog/apache-spark/assembling-the-variant-workbench</guid>
       <pubDate>Sat, 12 Dec 2026 00:00:00 GMT</pubDate>
-      <description>Part 2 of a series on VARIANT in Spark 4.3: one toolchain (uv, Spark Connect, strict typing) and one notebook contract that run the same code locally and on Databricks, then JSON and XML into VARIANT with an unknown schema. Originally published by Geir Alstad: https://geiralstad.substack.com/p/assembling-the-variant-workbench</description>
+      <description>Part 2 of a series on editing semi-structured data with Apache Spark 4.3: one toolchain with uv, Spark Connect and strict typing, for local and Databricks work. Originally published by Geir Alstad: https://geiralstad.substack.com/p/assembling-the-variant-workbench</description>
       <dc:creator>Geir Alstad</dc:creator>
       <category>Apache Spark</category>
       <category>spark</category>
