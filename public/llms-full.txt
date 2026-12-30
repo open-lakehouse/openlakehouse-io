@@ -1750,11 +1750,11 @@ import img5 from "./spark-4-3-variant-2-figure-5-helpers-map.png";
 
 *Originally published on [Geir Alstad](https://geiralstad.substack.com/p/assembling-the-variant-workbench), my Substack.*
 
-*This article establishes common, interoperable tooling for Spark and Databricks. The result is a repeatable process to shred documents across different kinds of semi-structured data, both JSON and XML, into VARIANT, which can be analysed in a common way.*
+*This article establishes common, interoperable tooling for local Spark and Databricks. In our setup local development comes strictly prior to Databricks deployment, and we try to solve as many problems as possible locally before deploying to production. We also employ a strict type and code regime intended to keep the entire team, humans and agents alike, pulling in the same direction. This helps us define a shared understanding of the architecture and has solved issues before they hit production numerous times. I will end this article by converting a small document, as both XML and JSON, to VARIANT on the assembled workbench.*
 
-In the last article I built the base case for using VARIANT when processing semi-structured data, how it works as a data type and the version history in Spark. I will provide functions I use in production to run notebooks and code interoperably on premises and in Databricks, all built on Spark Connect functionality. I will also discuss the toolchain that we have established as best practice in Gabler AS.
+In [the last article](/blog/apache-spark/variant-shape-shifting-data-type) I built the base case for using VARIANT when processing semi-structured data, how it works as a data type and the version history in Spark. I will provide functions I use in production to run notebooks and code interoperably on premises and in Databricks, all built on [Spark Connect](https://spark.apache.org/docs/latest/spark-connect-overview.html) functionality. I will also discuss the toolchain that we have established as best practice in [Gabler AS](https://gabler.no/).
 
-We ended up standardising on uv and Spark Connect. They solve most of the challenges we faced when working with local-to-Databricks problems and greatly simplify project deployment. This article demonstrates how we leverage this tooling in our projects and serves as a foundational building block to demonstrate Create, Read, Update, Delete (CRUD) VARIANT operations in the next article in this series.
+We ended up standardising on [`uv`](https://docs.astral.sh/uv/) and Spark Connect. They solve most of the challenges we faced when working with local-to-Databricks problems and greatly simplify project deployment. This article demonstrates how we leverage this tooling in our projects and serves as a foundational building block to demonstrate Create, Read, Update, Delete (CRUD) VARIANT operations in the next article in this series.
 
 Spark's DataFrame API lets you state what a result should be and leaves the engine to decide how to compute it. VARIANT replaces typical workarounds that tend to drift away from the intended goal over time. For our team this drift showed up as unnecessary loops in Python, transformation round trips through text, explode-and-regroup steps that undo each other. The techniques in the rest of the series keep every step a statement about the intended result, rather than a procedure for its own sake. In short: one expression per row, nothing carried from one row to the next, and let the data speak for itself. This core idea runs through the whole series, or stated succinctly *declarative thinking*.
 
@@ -1762,86 +1762,74 @@ Spark's DataFrame API lets you state what a result should be and leaves the engi
 
 ## Sparkling uv-rays of hope
 
-When working with large-scale Spark or Python projects, our team used to find it difficult to keep package versions updated and environments synchronised. Another experienced difficulty was to consistently maintain shared code libraries, in particular across a large monorepo for a complicated life insurance business. The problem compounds if you intend to keep the code deployable, not rely on PyPI and have the code be transportable with Declarative Automation Bundles (DAB, formerly Databricks Asset Bundles). In order to bridge the local-cloud gap we rely on `uv` for project architecture and an array of supporting tools to keep our code clean and scalable.
+When working with large-scale Spark or Python projects, our team used to find it difficult to keep package versions updated and environments synchronised. Another experienced difficulty was to consistently maintain shared code libraries, in particular across a large monorepo for a complicated life insurance business. The problem compounds if you intend to keep the code deployable, not rely on PyPI and have the code be transportable with [Declarative Automation Bundles](https://docs.databricks.com/aws/en/dev-tools/bundles/) (DAB, formerly Databricks Asset Bundles). In order to bridge the local-cloud gap we rely on `uv` for project architecture and an array of supporting tools to keep our code clean and scalable.
 
-I believe that code is best when it tells a clean and consistent story. I tend to dislike one of the features many people like about Python: loose typing. For me loose typing is hard to read and reason about. Related, if the code largely consists of untyped fields I often find myself struggling to remember what the field means and end up scrolling needlessly. Strict typing is an answer to that problem. Further, the problem becomes worse still if the code is written by AI agents since the syntax is generally not pertaining to any team member. Virtual environment management also used to be a chore in earlier version management packages. I will take a brief detour into the Python package management timeline before diving into our bespoke extended toolchain.
+I believe that code is best when it tells a clean and consistent story. I tend to dislike one of the features many people like about Python: loose typing. For me loose typing is hard to read and reason about. Related, if the code largely consists of untyped fields I often find myself struggling to remember what the field means and end up scrolling needlessly. Strict typing is an answer to that problem. Further, the problem becomes worse still if the code is written by AI agents since the coding standards do not necessarily belong to any one team member. Virtual environment management also used to be a chore in earlier version management packages. I will take a brief detour into the Python package management timeline before diving into our bespoke extended toolchain.
 
-For a long time the standard to answer to Python project management was pip, a `requirements.txt` and a virtual environment made by hand. pip installs packages, but it can be difficult to record and maintain the exact versions it resolved, so two installs of the same file could end up with different versions.
+For a long time the standard answer to Python project management was `pip`, a `requirements.txt` and a virtual environment made by hand. `pip` installs packages, but it can be difficult to record and maintain the exact versions it resolved, so two installs of the same file could end up with different versions.
 
-From 2013 onwards Poetry came along and improved on the pip situation. The project is declared in `pyproject.toml` and resolved versions are pinned in a lock file. Wheel building is also handled by Poetry. Nevertheless, it still left the Python version itself, and relied on other command-line tools, to other tools such as pyenv and pipx for venv management.
+From 2018 onwards [Poetry](https://python-poetry.org/) came along and improved on pip. The project is declared in `pyproject.toml` and resolved versions are pinned in a lock file. Wheel building is also handled by Poetry. Nevertheless, it still left the Python version itself, and the installation of command-line tools, to other tools such as pyenv and pipx.
 
-Things changed in 2024 when uv brought all into one tool. uv installs Python, creates and manages the virtual environment. To round things up, it locks and installs the packages, runs command-line tools and builds wheels, all managed by a single `pyproject.toml` file.
+Things changed in 2024 when `uv` brought all into one tool. `uv` installs Python, creates and manages the virtual environment. To round things up, it locks and installs the packages, runs command-line tools and builds wheels, all managed by a single `pyproject.toml` file.
 
-In production, most of the features our data team at Gabler AS creates are intended to run in Databricks. With this in mind, all the tooling I present here is specifically chosen to bridge the local-to-cloud gap and human-to-agent transition seamlessly, or at least that is the intention. The architecture enables our small team to design and test the features at hand and leave the heavy lifting to the tooling and achieve consistency. The extended uv toolchain is what we turn to next.
+In production, most of the features our data team at Gabler AS creates are intended to run in Databricks. With this in mind, all the tooling I present here is specifically chosen to bridge the local-to-cloud gap and human-to-agent transition seamlessly, or at least that is the intention. The architecture enables our small team to design and test the features at hand and leave the heavy lifting to the tooling and achieve consistency. The extended `uv` toolchain is what we turn to next.
 
 ## Small tools, big wins
 
 At a high level, our tooling architecture looks like this:
 
-- **uv** manages the project. It installs the Python version the project asks for, venv and installs exactly the packages the project declares. The exact versions used by the package is recorded in a lock file.
-- **Two Sparks**, similar but separate. One environment runs open-source Spark 4.3 locally, while the other runs Databricks Connect. Spark Connect allows the same code to run regardless of where the cluster is hosted.
+- **uv** manages the project. It installs the Python version the project requires, creates the venv and installs exactly the packages the project declares. The exact versions used by the package are recorded in a lock file.
+- **Two Sparks**, similar but separate. One environment runs open-source Spark 4.3 locally, while the other runs [Databricks Connect](https://docs.databricks.com/aws/en/dev-tools/databricks-connect/). Spark Connect allows the same code to run regardless of where the cluster is hosted.
 
-We extended the basic uv tool set with ruff, ty (both Astral products), pyright and pytest. And all tooling is part of our CI/CD process. Each tool is deliberately chosen and helps the team write understandable code and team reason about the code. We also find that they build confidence when reading code written by agents. AI agents write better code when given stricter boundaries. That is especially true when the code is declarative PySpark code.
+We extended the basic `uv` tool set with [ruff](https://docs.astral.sh/ruff/), [ty](https://docs.astral.sh/ty/) (both Astral products), [pyright](https://microsoft.github.io/pyright/) and [pytest](https://docs.pytest.org/en/stable/). And all tooling is part of our CI/CD process. Each tool is deliberately chosen and helps the team write understandable code and reason about the code. We also find that they build confidence when reading code written by agents. AI agents write better code when given stricter boundaries. That is especially true when the code is declarative PySpark code.
 
-<img src={img1} alt="Small tools, big wins: what each check guards, and one mistake found in two places" />
-
-*Figure 1: Small tools, big wins: check everything thrice.*
+<Figure src={img1} alt="Every change goes through ruff, then pyright and ty, then pytest before it is committed. Below, one mistake found two ways: F.col(&quot;type&quot;) passed as variant_get's target type. On the laptop, pyright flags the wrong argument type in seconds; on the cluster, Spark only fails when the query runs, and the error blames a missing column instead." caption="Figure 1: Small tools, big wins: check everything thrice." />
 
 ## Keeping it strict
 
-Strict typing may seem excessive. For us the intent is to front-load linting problems and hidden bugs before the code is deployed to a Databricks cluster. Or stated another way, the same mistake that takes seconds to find on a laptop may surface only when the query runs on a cloud Spark cluster. This churn causes failures and possibly expensive bug hunting manoeuvres.
+Strict typing may seem excessive. For us the intent is to front-load linting problems and hidden bugs before the code is deployed to a Databricks cluster. Or stated another way, the same mistake that takes seconds to find on a laptop may surface only when the query runs on a cloud Spark cluster. This churn causes failures and possibly expensive bug hunting.
 
-Another upside that helps us in our day to day operations is that it serves to improve readability and enforce common standards. Thus, finding bugs and agreeing on the fundamental logic becomes easier since the ground rules are known. In production code it lets us find quiet type changes, which often caused problems for a team consisting primarily of data engineers and data scientists. Finally, we have found that it increases the productivity of engineers and agents alike. Consequently we experience increased trust in code written by agents as a result. All in all, the overarching goal is to achieve robust and scalable software engineering practices in our data team work.
+Another upside that helps us in our day-to-day operations is that it serves to improve readability and enforce common standards. Thus, finding bugs and agreeing on the fundamental logic becomes easier since the ground rules are known. In production code it lets us find quiet type changes. Finally, we have found that it increases the productivity of engineers and agents alike. Consequently we experience increased trust in code written by agents as a result. All in all, the overarching goal is to achieve robust and scalable software engineering practices in our data team work.
 
 ## Building a solid foundation with Spark Connect
 
-It has been a concerted goal for us to get same code to run consistently on a laptop and on Databricks. Spark Connect, generally available since Spark 3.4, acts as the transfer mechanism and splits Spark into a server and thin clients that communicate over gRPC. Thus the notebook becomes a client that is served on a server.
+It has been a concerted goal for us to get the same code to run consistently on a laptop and on Databricks. Spark Connect, generally available since Spark 3.4, acts as the transfer mechanism and splits Spark into a server and thin clients that communicate over gRPC. Thus the notebook becomes a *client* that is served on a *server*.
 
-With Spark Connect the client never runs a query itself. Instead it builds an unresolved logical plan, sends it to the server, and receives the results as Apache Arrow batches. All the hard work such as analysis, optimisation and execution happen on the server side. In a nutshell, the client states what it wants, and the server decides how to compute it. We observe declarative thinking built into the protocol.
+With Spark Connect the client never runs a query itself. Instead it builds an unresolved logical plan, sends it to the server, and receives the results as Apache Arrow batches. All the hard work such as analysis, optimisation and execution happens on the server side. In a nutshell, the client states what it wants, and the server decides how to compute it. We observe declarative thinking built into the protocol.
 
 The rest of the series leans on this principle by keeping every extension a plan Spark can optimise, rather than a procedure run in Python.
 
-<img src={img2} alt="Spark Connect, the common thread: one notebook, three servers" />
-
-*Figure 2: Spark Connect, the common thread*
+<Figure src={img2} alt="The same notebook cells talk to three servers over Spark Connect: a local open-source Spark 4.3 server, a Databricks cluster, or Databricks serverless with the local package uploaded. Each sends an unresolved logical plan over gRPC and gets Arrow batches back; only the server at the far end changes." caption="Figure 2: Spark Connect, the common thread" />
 
 The project's local environment installs PySpark's Connect packages, so even the laptop session is a Connect session. To make things concrete, PySpark starts a Connect server in the background, and the notebook communicates with it as any client would. Databricks Connect is built on the same protocol. It is Spark Connect with additions for Databricks compute and Unity Catalog.
-
-Spark 4.3 improved Spark Connect in ways that matter for our production use cases, and the examples given in this series. In particular, new REST endpoints list and inspect Connect sessions and operations, and operation IDs trace a query from the client to the server. The Python client and the JDBC driver also cover more of the API than they used to.
 
 ## One session, three environments
 
 I have written a helper function to establish a Spark session consistently across environments. It uses Spark Connect or the Databricks runtime, but does not replace their client/server infrastructure. As a result, all code that uses this helper follows one protocol everywhere.
 
-In the project and data architecture we employ in Gabler AS every caller uses this same entry point and reuses a session supplied by the environment. The guiding principle is getting-things-done. As such it reuses existing Databricks notebook session and selects the appropriate builder for the type of Spark. The following diagram illustrates the pattern.
+In the project and data architecture we employ in Gabler AS every caller uses this same entry point and reuses a session supplied by the environment. The guiding principle is getting-things-done. As such it reuses the existing Databricks notebook session and selects the appropriate builder for the type of Spark. The following diagram illustrates.
 
-<img src={img3} alt="One session, three habitats: the checks the session helper makes, in order" />
+<Figure src={img3} alt="The session helper's checks, in order: reuse an active session; on a Databricks cluster, use the runtime's own session; if a serverless ID is set, open serverless Databricks Connect and upload the package; if a cluster ID is set, connect to that cluster; otherwise start local Spark 4.3. The result is cached, and a missing databricks-connect package falls back to local with a warning." caption="Figure 3: Multiple environment deployment" />
 
-*Figure 3: Multiple environment deployment*
+These helper functions define where local and Databricks development meet. I intend to open source the entire repo eventually, but these functions act as skeleton keys of our solution, so I list them in full in the appendix for you to use.
 
-These helpers are where local development and Databricks cross. I intend to open source the entire repo eventually, but these functions are the linchpins of our solution, so I list all three in full in the appendix for you to use.
-
-The session helper first asks for a session that already exists, which is what a Databricks notebook or a running test provides, and builds one only if none exists.
-
-Another helper checks whether the code runs on Databricks at all, from the same variables. The idea is to short circuit the search for an environment. I struggled for a while until I came up with this fairly simple solution. The point, as always, is to abstract away the differences between local development and the managed experience and focus on the implementation.
+The session helper first checks if a session already exists and builds one only if none exists. Another helper checks whether the code runs on Databricks at all, from the same variables. The idea is to short circuit the search for an environment. I struggled for a while until I came up with this fairly simple solution. The point, as always, is to abstract away the differences between local development and the managed experience and focus on the implementation.
 
 ## A common notebook contract
 
-In the remainder of this series we will work through multiple proof-of-concept notebooks. All notebooks that form the basis of this series open and close the same way with enclosing helpers. The two helpers route the executable code to its intended environment, which allows the rest of the code to run unchanged in every environment. All three functions are stated in full in the appendix.
+In the remainder of this series we will work through multiple proof-of-concept notebooks. All notebooks that form the basis of this series open and close the same way with enclosing helpers. The two helpers route the executable code to its intended environment, which allows the rest of the code to run unchanged in every environment. Both functions are stated in full in the appendix.
 
-<img src={img4} alt="The notebook contract: demo_session opens, stop_session closes, and the cells in between run unchanged locally and on Databricks" />
+<Figure src={img4} alt="Every notebook opens with demo_session and closes with stop_session, the only cells that behave differently per environment. Locally they switch on Feather's single-task execution and later stop the session; on Databricks the platform owns the session, so the compute keeps running. Everything in between is identical." caption="Figure 4: The notebook contract" />
 
-*Figure 4: The notebook contract*
+All notebooks open with the function `demo_session`. It connects to the intended compute environment. Locally, it also sets Spark 4.3's opt-in single-task execution which is part of [Project Feather](https://wiki.openlakehouse.io/wiki/Project_Feather_(Apache_Spark)). This project improves on the fixed overhead of small queries when running Spark, such as task scheduling and shuffles. This optimisation is great for speeding up develop-and-check loops. Project Feather also brings an opt-in Arrow-based cache, and in-process local repartitioning is planned in version 4.4.
 
-All notebooks open with the function `demo_session`. In addition to connecting to the intended compute environment it also acts as an early gate to whether your environment runs Spark 4.3. Locally, it sets Spark 4.3's opt-in single-task execution which is part of Project Feather. This project improves on the fixed overhead of small queries when running Spark, such as task scheduling and shuffles, great for quick develop-and-check loops. Feather also brings an opt-in Arrow-based cache, and in-process local repartitioning is planned in version 4.4.
-
-The closing cell calls `stop_session`. On Databricks the platform owns the session, so the compute keeps running irrespectively. Locally though the notebook started the session, so the function stops the session and clears the cached reference, and the next run starts clean.
+The closing cell calls `stop_session`. On Databricks the platform owns the session, so the compute keeps running regardless. Locally though the notebook started the session, so the function stops the session and clears the cached reference, and the next run starts clean.
 
 ## Reaching Databricks
 
-To run editable libraries on Databricks, the session helper has two routes and both go through Databricks Connect. The Databricks Connect module is imported by switching venv with `uv`. By making the decision explicit we have found that the routing itself becomes a declarative choice and reinforces our engineers' problem framing.
+To run editable libraries on Databricks, the session helper has two routes and both go through Databricks Connect. The Databricks Connect module is imported by switching venv with `uv`. In our setup we have defined two `uv` environment groups: local and dbc. To switch between them and build new venv we simply issue these commands with `uv`: `uv sync --group local` for open-source Spark, `uv sync --group dbc` for Databricks Connect. By making the decision explicit we have found that the routing itself becomes a declarative choice and reinforces our engineers' problem framing.
 
-If your code runs serverless compute on Databricks and Python for the workers, e.g. a `foreachBatch` function in Apache Structured Streaming workloads or when running Python UDF, then the helper function `_add_local_packages_to_serverless` zips the package and enables it in the session. This function is also listed in full in the appendix. On the other hand, a notebook running inside Databricks is different. In this case Databricks' pre-installed Python runs there, so the library must be installed in its environment. This route is a good reason for packaging your own wheels and installing via pip or through the environment's dependencies.
+If your code runs on serverless compute on Databricks and needs Python for the workers, e.g. a `foreachBatch` function in Apache Structured Streaming workloads or when running a Python UDF, then the helper function `_add_local_packages_to_serverless` zips the package and enables it in the session. This function is also listed in full in the appendix. On the other hand, a notebook running inside Databricks is different. In this case Databricks' pre-installed Python runs there, so the library must be installed in its environment. This route is a good reason for packaging your own wheels and installing via pip or through the environment's dependencies.
 
 And after all that we finally reach the core of the working helper functions and core project functionality.
 
@@ -1849,9 +1837,7 @@ And after all that we finally reach the core of the working helper functions and
 
 After all that setup and introduction, we present the helper library built for this project, aptly called `variant_helper`. Every example draws on it. The map shows which helper each remaining article in the series uses.
 
-<img src={img5} alt="The helpers, and where they are used" />
-
-*Figure 5: The fellowship of the VARIANT*
+<Figure src={img5} alt="The variant_helper library at a glance: each group of helpers, from sessions and sample data to paths, reshaping, explosion, schema discovery and the old workarounds, marked against the parts of the series that use it: editing, reshaping, exploding and checking." caption="Figure 5: The fellowship of the VARIANT" />
 
 I tried to create helpers with a clear purpose, each simplifying a transformation, and with no pure Python. Every expression the examples hand to Spark is plain Spark, so it can be copied into any Spark 4.3 session without the project installed.
 
@@ -1859,7 +1845,7 @@ I tried to create helpers with a clear purpose, each simplifying a transformatio
 
 With the operational contract in hand that all following examples will adhere to, we now turn our attention to VARIANT transformation. The first article in this series established that VARIANT is a binary representation of semi-structured data like JSON or XML. Relatedly, the next article is focused on VARIANT operations. But how do you convert data to VARIANT?
 
-The general contract of VARIANT in Spark can be stated as follows: whatever the source, the document ends up as a VARIANT. To fix ideas I will introduce two simple encodings of the same document, one JSON and one XML. The document is intended as a simple exploratory device, with a number, an array, a nested object and an empty field.
+In general, VARIANT transformation in Spark guarantees the following: a well-formed semi-structured document ends up as a VARIANT. Malformed XML, on the other hand, is simply converted to SQL `NULL`. I will introduce two simple encodings of the same document, one JSON and one XML. The document is intended as a simple exploratory device, with a number, an array, a nested object and an empty field.
 
 ```python
 JSON_SAMPLE: str = """{
@@ -1876,23 +1862,35 @@ XML_SAMPLE: str = """<root>
 </root>"""
 ```
 
-Once converted into VARIANT, both documents can answer the same questions with the same functions. A few differences are important to note. In particular, XML has no lists, only repeated elements, so the array is listed under its element name: the first item is at `$.arr.item[0]`, not `$.arr[0]`.
+Once converted into VARIANT, both documents can answer the same questions with the same functions. A notable difference is that XML has no list or array object, only repeated elements, so the array is listed under its element name `$.arr.item[0]`, not `$.arr[0]`. It is especially important to be aware of what happens with only one `item`. In this case there is no array, and `item` is stored as a plain value or an object. I return to this problem in the next article.
 
-These differences will prove important in the series' canonical example. It is a synthetic, flattened, spreadsheet-like example adapted from an insurance back-office system, whose documents were shaped by an XML converter, inserted into a source table and then converted to a relational shape for downstream analytics. We end this article by showing how to convert JSON and XML to VARIANT when the schema is unknown. This is an extremely powerful property, and one of the core reasons we centre our production pipelines on VARIANT.
+This difference will prove important in the series' running example. It is a synthetic, flattened, spreadsheet-like example adapted from an insurance back-office system, whose documents were shaped by an XML converter, inserted into a source table and then converted to a relational shape for downstream analytics. We end this article by showing how to convert JSON and XML to VARIANT when the schema is unknown. This is an extremely powerful property, and one of the core reasons we centre our production pipelines on VARIANT.
 
-Normally a schema acts as a filter. Spark keeps the fields it names, converts them to the types it names, and drops or nulls everything else. Setting the schema to `"variant"` removes the filter: the parser keeps every field it finds and stores each value with its own type, document by document, so `a` can be a number in one row and a string in the next, and a new field needs no schema change.
+Normally a schema acts as a filter. So when Spark parses a semi-structured document with a defined schema several things happen. Named fields are typed and kept, and it silently drops everything else. This problem plagued our early pipeline iterations. Setting the schema to `"variant"` removes the filter: the parser keeps every field it finds and stores each value with its own type, so `a` can be a number in one row and a string in the next, and a new field needs no schema change. This is simultaneously the blessing and the curse of the VARIANT type.
 
 ## Parsing ways
 
-For JSON, Spark offers two routes into VARIANT. `parse_json` is the dedicated one. `from_json` with `"variant"` as its target schema is the general-purpose one, which also handles structs, maps and arrays. Two data transformation functions `json_input_dataframe` and `xml_input_dataframe` return these documents as one-row DataFrames, in a column `json` or `xml`. As an aside, the reason we deal with these functions at all rather than relying on Auto Loader is the case when the semi-structured strings are in a field rather than exists as separate files in a container.
+For JSON, Spark offers two routes into VARIANT, [`parse_json`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.parse_json.html) and [`from_json`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.from_json.html). I will show in plain Spark how to convert stylised, or simple, documents as one-row dataframes. As an aside, the reason we deal with these functions at all rather than relying on [Auto Loader](https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/) is the case when the semi-structured strings are in a field rather than existing as separate files in a container.
 
-The functions apply to different situations, or rather how they treat malformed documents. `parse_json` is strict: a malformed document fails the query immediately. Spark also offers `try_parse_json` which returns null rather than throwing an exception. `from_json` is more similar to Spark's JSON reader. In its default permissive mode a malformed document quietly becomes null, and it accepts some input that is not strict JSON. Like the standard JSON reader Spark provides, it takes options that extend its behaviour. In my experience, choosing one or the other depends less on the function implementation than on where the parsing happens, and whether you want to deal with failures on read or on write.
+The functions apply to different situations, or rather how they treat malformed documents. `parse_json` is strict: a malformed document fails the query immediately. Spark also offers a more lenient version, [`try_parse_json`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.try_parse_json.html) which returns null rather than throwing an exception. `from_json` is more like the standard JSON reader Spark provides, it takes options that extend its behaviour. By default it also returns null for a malformed document. To automatically infer the schema using `from_json` you may use `"variant"` as schema.
 
-Important note to the reader: schema inference with `"variant"` stores an object's fields ordered by key, not in the order of the source document.
+In my experience, choosing one or the other depends less on the function implementation than on where the parsing happens, and whether you want to deal with failures on *read* or on *write*.
+
+> Important note to the reader: VARIANT stores an object's fields ordered by *key*, not in the order of the source document.
+
+To get started with the example we begin with defining a Spark session:
 
 ```python
-json_source: DataFrame = json_input_dataframe()
-doc: DataFrame = json_source.select(F.parse_json("json").alias("v"), "path")
+from pyspark.sql import Column, DataFrame, SparkSession, functions as F
+
+spark: SparkSession = get_active_spark_session("variant_demo")
+```
+
+This uses the function `get_active_spark_session` that I state in full below. It is reused multiple times in the coming articles to ensure smooth interoperability between local development and Databricks development. It is generally the first call that I make in my functions to avoid passing the Spark environment around. It has the added benefit of mimicking how Databricks defines and maintains the Spark session behind the scenes.
+
+```python
+json_source: DataFrame = spark.range(1).select(F.lit(JSON_SAMPLE).alias("json"))
+doc: DataFrame = json_source.select(F.parse_json("json").alias("v"))
 v: Column = F.col("v")
 
 doc.select(v.alias("original")).show(truncate=False)
@@ -1906,20 +1904,22 @@ doc.select(v.alias("original")).show(truncate=False)
 +-----------------------------------------------+
 ```
 
-XML has no dedicated route to VARIANT, i.e. there is no `parse_xml`. Conversion is done via `from_xml` with `"variant"` as its schema. It is also possible to provide an exact schema, which is faster and applicable if the schema is known and does not change. However, with only `variant` supplied, Spark infers the schema and types which simplifies downstream schema evolution.
+XML has no dedicated route to VARIANT, i.e. there is no `parse_xml`. Conversion is done via [`from_xml`](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.from_xml.html) with `"variant"` as its schema. It is also possible to provide an exact schema, which is faster and applicable if the schema is known and does not change. However, with only `variant` supplied, Spark infers the schema and types which simplifies downstream schema evolution.
 
-`from_xml` is a general parser, but with XML the document must first be read into an element tree before conversion. In turn, the function does more work than the dedicated JSON parser. We must also keep in mind that XML attaches no types to its text, so an inferred type depends on the converter. Another feature of VARIANT is that the schema is typically ragged. This may seem like a downside, but it is one of its greatest strengths since the schema can be inferred at runtime, unlike traditional approaches.
+`from_xml` is a general parser. One consequence of that, and one that I learned the hard way early on, is that XML attaches no types to its text. This means that inferred type depends on the converter, so expect some extra type variance. Another feature of VARIANT is that the schema is typically ragged. The crucial distinguishing feature is that the schema can be inferred at *runtime*.
 
-In my experience document schema are rarely static and we frequently deal with ragged XML documents so the slower but complete platform inference is our weapon of choice.
+In my experience document schemas are rarely static and we frequently deal with ragged XML documents so the slower but complete platform inference is our weapon of choice.
 
-It's not all upsides and smileys though, there is also an important trap to be mindful of. For instance, an identifier such as `<a>007</a>` is inferred as 7, stripping leading zeros. This has caused us problems in production more than once. Setting `{"inferSchema": "false"}` preserves leading zeros, but every value then arrives as a string, and there is no shared schema to reason about, so you have to work it out later. In production we leave inference on and make a second pass over the data for *global* schema inference, giving each field its most common type. Of course, some knowledge of the data is required to make a final cast for analytical purposes.
+It's not all upsides though, there is also an important trap to be mindful of: the dreaded leading zero trap. This proved painful for us when we first started experimenting with the VARIANT data type. For example Norwegian national identity numbers are strings that look like numbers with a leading `0`. The general form is `'ddMMyyIIICC'`, where `III` is the individual number and `CC` are control digits. Initially we unwittingly converted them to integers, which caused many problems until we realised our mistake. The most painful of these happened when we reconciled data in the data warehouse with the underlying source system. At the time we did not have the raw XML string available, but we used common knowledge and padded the identifiers with `0` where necessary. Lesson learned: we keep and reference the raw XML now.
 
-The leading zero trap proved painful for us when we first started experimenting with the VARIANT data type. For example Norwegian national identity numbers are strings that look like numbers with leading 0. The general form is `'ddMMyyIIICC'`, where `III` is the individual number and `CC` are control digits. Initially we unwittingly converted them to `int`, which caused many problems until we realised our mistake. So follow the medallion architecture and keep the original XML kids!
+To avoid the leading zero trap you can use the setting `{"inferSchema": "false"}` in `from_xml` which preserves leading zeros, but every value then arrives as a string, and there is no shared schema to reason about, so you have to work it out later. In production we leave inference on and make a second pass over the data for *global* schema inference, giving each field its most common type. However, this does not bring back the missing zeros. We treat the parsing as part of the [medallion architecture](https://docs.databricks.com/aws/en/lakehouse/medallion) and defer the problem until the gold, or presentation, layer where we will use existing domain knowledge from our colleagues. We are working towards integrating the domain knowledge with [Unity Ontology](https://learn.microsoft.com/en-us/azure/databricks/unity-ontology/) for our production assets.
+
+Our data is extremely ragged and the schema may change between versions. In addition, the data spans a very large number of columns. Therefore it is not a trivial task to discover and maintain domain-specific knowledge about XML fields parsed on a best effort basis. As a fail-safe, my main advice is to follow the medallion architecture and keep the original XML as strings, kids! That way you can always check your work later.
 
 All caveats aside, the simple XML document above parses into VARIANT like this:
 
 ```python
-xml_source: DataFrame = xml_input_dataframe()
+xml_source: DataFrame = spark.range(1).select(F.lit(XML_SAMPLE).alias("xml"))
 xml_doc: DataFrame = xml_source.select(F.from_xml(F.col("xml"), "variant").alias("v"))  # no parse_xml: from_xml with a "variant" schema
 v_xml: Column = F.col("v")
 
@@ -1941,9 +1941,28 @@ With a standard way of working interoperably *and* a common format for semi-stru
 The session helper, `get_active_spark_session`:
 
 ```python
+import importlib
+import importlib.util
+import os
+import shutil
+import tempfile
+from functools import lru_cache
+from importlib.machinery import ModuleSpec
+from logging import Logger, getLogger
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+from pyspark.sql import SparkSession
+
+logger: Logger = getLogger(__name__)
+
+HELPER_SESSION_NAME: str = "variant_helper"
+
 @lru_cache
 def get_active_spark_session(spec_name: str) -> SparkSession:
-    """Return the active Spark session, or create one suited to where the code runs; the result is cached.
+    """Return the active Spark session, or create one suited
+    to where the code runs.
 
     On a Databricks cluster, the runtime's own session. Under Databricks Connect, a remote session, and on serverless the
     local package is uploaded too. Anywhere else, a small local session: `local[2]`, no UI and two shuffle partitions.
@@ -2023,8 +2042,9 @@ The serverless upload, `_add_local_packages_to_serverless`:
 def _add_local_packages_to_serverless(spark: SparkSession, spec_name: str) -> None:
     """Zip the local package `spec_name` and upload it to a Databricks serverless session.
 
-    Serverless workers do not have the local package installed. Uploading it lets functions sent to the workers import it.
-    Logs a warning and does nothing if the package cannot be found.
+    Serverless workers do not have the local package installed.
+    By uploading, it lets functions sent to the workers import it.
+    Finally, it logs a warning and does nothing if the package cannot be found.
     """
     spec: ModuleSpec | None = importlib.util.find_spec(spec_name)
     if spec is None or not spec.submodule_search_locations:
@@ -2073,6 +2093,32 @@ def stop_session() -> None:
         spark.stop()
         get_active_spark_session.cache_clear()
 ```
+
+## FAQ
+
+### Can the same PySpark notebook run on my laptop and on Databricks?
+
+For the most part. The code stays the same while the execution engine differs. The facilitator is Spark Connect. Essentially the notebook declares what it intends to do as a logical plan. Afterwards the plan is sent to a server that executes the plan. Locally your laptop acts as the server. On Databricks, the server runs on a cluster.
+
+### Why use uv instead of pip or Poetry?
+
+uv is better because it reduces the number of tools needed. Managing Python, creating virtual environments, locking package versions, building wheels and other project rules are all handled by a single file: `pyproject.toml`. uv also allows keeping two Sparks in the same project. uv also allows for effortlessly switching between them using `uv sync --group <group name>`. This allows you great flexibility and control over your project management.
+
+### Why bother with strict typing in PySpark?
+
+It is quicker and cheaper to discover errors on your laptop than on a cluster. It also forces data engineering practices closer to other fields of software engineering. I find that it's a great way to check the code quality of AI-written code. But the most important thing is that silent type errors are found early. This used to cause me problems before, now it doesn't.
+
+### How do I convert JSON to VARIANT in Spark?
+
+You have two choices: strict or lenient. `parse_json` is strict. This means that a malformed document will fail the query immediately. `from_json` is lenient by default and returns null for malformed documents. And you can set `"variant"` as the schema for schema inference. Whether you pick one or the other depends on whether you will deal with failures on read or write. There is also `try_parse_json` that will return null on malformed documents.
+
+### How do I convert XML to VARIANT when there is no `parse_xml`?
+
+XML conversion is only offered through `from_xml` with `"variant"` as the schema. The main thing to remember is that XML has no native list object. In the example given above we see the array exists at `$.arr.item`. This is parsed as an array because I have added multiple entries. With only a single element, `item` would no longer be parsed as an array. This leads to potential data quality issues.
+
+### Why do leading zeros disappear when Spark parses XML?
+
+In my example I show that Norwegian national identity numbers are a real cause of the leading zero trap. The reason is that all XML values look like strings to the parser. Since Spark has no business context it will interpret the type as it's written. In particular `<id>01012712345</id>` gets parsed as `{"id": 1012712345}`. In our production jobs, we leave the inference on. And in order to aid data quality management, we keep the original document. We postpone sorting out the semantic meaning to the gold layer. It is possible to turn off schema inference, but then everything is a string and you will be forced to figure out the schema yourself.
 
 ## Sources
 
@@ -4112,21 +4158,18 @@ Original publisher: Geir Alstad
 Date: 2026-12-01
 Category: Apache Spark
 
-import img0 from "./spark-4-3-variant-1.png";
 import img1 from "./spark-4-3-variant-1-figure-1-anatomy.png";
 import img2 from "./spark-4-3-variant-1-figure-2-evolution.png";
 
 *Originally published on [Geir Alstad](https://geiralstad.substack.com/p/variant-a-shape-shifting-data-type), my Substack.*
 
-<img src={img0} alt="VARIANT: a Shape-Shifting Data Type" />
-
 *Semi-structured data with loosely defined and evolving schemas have long been awkward guests at the analytical table and these kinds of data used to cause me daily struggles, not anymore! Apache Spark VARIANT has come to the rescue. Over the past few years VARIANT has become the standard for working with this kind of data, and with Spark 4.3 it can at last be edited in-place. In this series I will show how I used the VARIANT data type to become more efficient and deliver clean data tables for Data Analysts in Gabler AS.*
 
 ---
 
-Working with structured data sources is the data engineer’s bread and butter. However, most data in the wild is semi- or partially structured often arriving as documents. In my day job working with pension administration data I encounter such heterogeneous documents daily and have battled long and hard to force relational structure onto them. Examples include reporting documents with varying number of lines, metadata files with varying parameters from one day to the next. These documents often arrive as JSON, or in my case, XML. I often experience that their schemas change without notice. Ragged fields and nested objects are the norm and surprisingly often a value that was a number becomes a string or vice versa. Analysts, meanwhile, expect typed columns they can reason about and make data products and do not care about my struggles.
+Working with structured data sources is the data engineer’s bread and butter. However, most data in the wild is semi- or partially structured often arriving as documents. In my day job working with pension administration data I encounter such heterogeneous documents daily and have battled long and hard to force relational structure onto them. Examples include reporting documents with a varying number of lines and metadata files with varying parameters from one day to the next. These documents often arrive as JSON, or in my case, XML. I often experience that their schemas change without notice. Ragged fields and nested objects are the norm and surprisingly often a value that was a number becomes a string or vice versa. Analysts, meanwhile, expect typed columns they can reason about and make data products and do not care about my struggles.
 
-In production I often created pipelines that parsed the same text repeatedly or maintaining schemas for data I do not control, leaving me with more gray beard and less hair than I probably would have had in other universes.
+In production I often created pipelines that parsed the same text repeatedly or maintained schemas for data I do not control, leaving me with more gray beard and less hair than I probably would have had in other universes.
 
 This series is about how VARIANT made these tasks manageable for me and enabled me to deal with large amounts of ragged, and not-intended-for-analytics documents every day. I will mostly focus on the mechanics of how, starting with Apache Spark 4.3, VARIANT became editable and fully operationalised in my view. I will leave a fuller production example for a later article.
 
@@ -4134,66 +4177,102 @@ This series is about how VARIANT made these tasks manageable for me and enabled 
 
 In this series I intend to demonstrate a simpler way to work with semi-structured data by way of practical problem statements and runnable code. There are 4 core concepts I intend to explore in what follows:
 
-1. **Documents can be edited while keeping the VARIANT type.** Fields can be inserted, changed and deleted in place, with no unnecessary round trips to text or JSON.
-2. **Whole documents can be reshaped from the inside out.** Deeply nested documents, with numbered fields and inconsistent nesting, become regular structures in a single Spark expression per row, with no Python included.
-3. **Documents can be flattened to relational rows without a pivot.** Records are assembled in-line for each document and exploded last, so nothing has to be grouped across rows to put them back together.
-4. **The reshaping pays off in storage.** A storage layer can store common fields as typed columns only if it can find them and reshaped documents expose them where raw ones hide them.
+1. **Documents can be edited while keeping the VARIANT type.** Fields can be inserted, changed and deleted in place, with no unnecessary round trips to text or JSON. This is one of my favourites since it directly addressed a pain point and bottleneck in our production code. Multiple type conversions are risky business.
+2. **Whole documents can be reshaped from the inside out.** Deeply nested documents, with numbered fields and inconsistent nesting, become regular structures in a single Spark expression per row, with no Python included. Pure Spark functions ensure efficient planning and transformations and are a crucial prerequisite for composability and to use higher order functions. I will show how the new functions can be incorporated in more complex, and composable, workflows in the article [VARIANT Goes Full CRUD](/blog/apache-spark/variant-goes-full-crud) and beyond.
+3. **Documents can be flattened to relational rows without a [pivot](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.GroupedData.pivot.html).** Records are assembled in-line for each document and [exploded](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.tvf.TableValuedFunction.variant_explode.html#pyspark.sql.tvf.TableValuedFunction.variant_explode) last, so nothing has to be grouped across rows to put them back together. One of the key operational savings the new functions enable is that we can drop a pivot in certain instances. Pivots are expensive grouping operations and are not supported in streaming scenarios. Pivoting is also incredibly common in financial data where the source is often intended for Excel consumption or originates in Excel. Typical features include: raggedness, many columns but few rows, repeated data, sparse data. By enabling more efficient divide and conquer strategies we can front load the expensive transformations and save on pivoting and expensive shuffling operations.
+4. **The reshaping pays off in storage.** This is a feature of Parquet's fundamental storage model. In particular, a field that is shared among many documents is stored as an ordinary column and can therefore be read just as fast. The downside is that rare fields do not get a column of their own. In my experience, rare fields are also the most likely to change as more information arrives from the source. The [Spark source code](https://github.com/apache/spark/blob/v4.3.0/sql/core/src/main/scala/org/apache/spark/sql/execution/datasources/parquet/InferVariantShreddingSchema.scala#L335) sets the limit at 10% of the documents it samples from each file at the time of writing. The remaining fields are put in an “other” category and remain binary VARIANT. This process is called shredding.
 
-I begin by discussing what VARIANT is, how it is built, and why editing is the necessary condition enabling the claims. In other words, VARIANT has full CRUD (Create, Read, Update, Delete)!
+I begin by discussing what VARIANT is, how it is built, and why editing is the necessary condition enabling the claims. In other words, VARIANT has gone full CRUD (Create, Read, Update, Delete)!
 
 ## Back in my day…
 
-I used to follow the traditional document transformation path by storing each document as text (schema-on-read), thereby placing the primary operational schema evolution burden on me and my engineering team. Documents are stored and nothing is lost. Text also ensures that nothing breaks when the source adds a field. But the engine must serialise on every read and since it does not know the schema, reads are equally slow every time. Further, types flattened to text often carry a hidden cost. Decimals, dates or strings all look alike until someone parses them and explicitly type checks.
+I used to follow the traditional document transformation path by storing each document as text (schema-on-read), thereby placing the primary operational schema evolution burden on me and my engineering team. Documents are stored and nothing is lost. Text also ensures that nothing breaks when the source adds a field. But the engine must parse on every read and since it does not know the schema, reads are equally slow every time. Further, types flattened to text often carry a hidden cost. Decimals, dates or strings all look alike until someone parses them and explicitly type checks.
 
-The second option was usually to fix a schema when the data is written (schema-on-write). This path is also rife with problems since it essentially required us to know the schema up front, which, as I discovered, was an impossibility. The upside is that the document is unpacked into a struct of neatly typed columns, which is fast to query and easy to understand. The downside is that the process is brittle. New fields were silently dropped or rejected and I often encountered fields that changes types thereby breaking the load. I tried to solve this using Auto Loader, but discovered that the primary write process took so long that the process became unusable. Similarly, in my domain sparse documents often become wide tables of mostly empty columns.
+The second option was usually to fix a schema when the data is written (schema-on-write). This path is also rife with problems since it essentially required us to know the schema up front, which, as I discovered, was an impossibility. The upside is that the document is unpacked into a struct of neatly typed columns, which is fast to query and easy to understand. The downside is that the process is brittle. New fields were silently dropped or rejected and I often encountered fields that change types thereby breaking the load. I tried to solve this using Auto Loader, but discovered that the primary write process took so long that the process became unusable. Similarly, in my domain sparse documents often become wide tables of mostly empty columns.
 
 Both techniques required me to choose between flexibility and speed. VARIANT allows me to choose both. I will begin by describing the data type before laying out the rest of the road ahead.
 
 ## VARIANT: a self-describing data type
 
-The idea behind VARIANT is simple: parse the document once, keep its full structure, and store it in a form the engine can navigate without parsing it again. Figure 1 shows the anatomy of a stylised VARIANT transformation flow.
+The idea behind VARIANT is simple: parse one time, read many times. Because the result is stored with the full structure intact, the engine can navigate without parsing it again. Figure 1 shows the anatomy of a simplified VARIANT transformation flow.
 
-<img src={img1} alt="A VARIANT value has two binary parts. Common fields can be shredded into typed columns, while the rest stays self-describing." />
+<Figure src={img1} alt="One small document in three steps. First, the source as JSON text, a tree with three levels: PolicyNo is 4711, and the root node Product holds the leaf node Name, OldAge, and another root node, Reserve, with the leaf nodes Amount, 125.5, and Currency, NOK. Parsed once, it becomes a VARIANT with two binary parts: the metadata lists the names as numbers 0 to 5, and the value holds the whole tree with a type on each leaf, referring to the names by number. Written to Delta or Iceberg and shredded, each value is stored in a Parquet column of its own: PolicyNo as bigint, Name as string, Amount as decimal and Currency as string. The schema, stored once per file, keeps the tree and says where in it each column belongs. A note adds that a leaf with different types in different documents stays a VARIANT in the Parquet file. A return arrow shows that a query reads only what it needs." caption="Figure 1: Anatomy of a VARIANT. A VARIANT value has two binary parts. Common fields can be shredded into typed columns, while the rest stays self-describing." />
 
-*A VARIANT value has two binary parts. Common fields can be shredded into typed columns, while the rest stays self-describing.*
-
-Fundamentally, VARIANTs are very similar to JSONB a binary representation of JSON and a core principle is the humble key-value pair. The **metadata** (key) is a dictionary of the field names the document uses. The **value** is a compact and *typed* binary encoding of the document itself. To make ideas explicit, every object refers to its field names by an index. The self-describing property guarantees that no schema has to be declared before data is written, and each row can have a different shape from the next.
+Fundamentally, VARIANT is very similar to JSONB, a binary representation of JSON, in Postgres. In particular, a core principle shared among these types is the humble key-value pair. The **metadata** (key) is a dictionary of the field names the document uses. The **value** is a compact and *typed* binary encoding of the document itself. The principle is that every object refers to its field names by an index. The self-describing property guarantees that no schema has to be declared before data is written, and each row can have a different shape from the next.
 
 Because the value is binary rather than text, the engine can jump to the requested field by its path without reading the entire payload. In addition, numbers, decimals, dates and strings retain their types rather than being forced to be stored as text. However, just like text VARIANT accepts whatever the source document provides. And similarly to a struct, it lets the engine find and type a field cheaply. Second, it adds something of its own: the schema is encoded with the data. This enables hand-off to future engineers and ensures continuation of institutional knowledge. Seen in this way, VARIANT offers a kind of compromise between schema-on-write and schema-on-read, with some expected downstream adjustments. This latter point is the job of operational **shredding**.
 
-**Shredding**, or unpacking, is the process of deserialising the binary top level fields into typed fields. Shredding on storage is on by default in Spark 4.3 and has been available on Databricks since DBR 17.3. After top level shredding there remains a potentially long list of idiosyncratic fields. Shredding stores these (partially) unknown or complex fields as a residual VARIANT. Nevertheless, queries that touch common fields get the full benefits of a columnar format, such as statistics and file skipping. This enables the resulting queries to read only the columns needed, while the complex fields remain queryable downstream. This is what is meant by *the file is stored as self-describing*. A very important feature I have used extensively is that I can always rebuild the document from scratch if I discover mistakes or for other reasons have to start over. However, deeply nested documents with fields arranged in arrays or wrapper objects are expensive to discover at write-time. Therefore the engine chooses a best effort path, leaving further downstream discovery to later processes.
+**Shredding**, or unpacking, is the process of deserialising the binary fields into typed columns. This process is illustrated in figure 1. It is important to note that VARIANT shredding in Spark has been on by default since version 4.1, but open source Delta tables need the table property `delta.enableVariantShredding`, while Databricks turns it on for *new* tables from DBR 17.3 while existing tables need the [feature enabled](https://docs.databricks.com/aws/en/tables/features/variant-shredding).
+
+Notably, once the VARIANT has been written to a table, even nested leaf nodes can get typed columns. There is a limit though: with the default settings in Spark 4.3 I got about 150 simple fields per file. Also be mindful of leaf nodes that are rare or have inconsistent types. All of these remain stored as VARIANT.
+
+The efficiency gain is still real. Parquet stores the document in two parts: common fields as ordinary columns and metadata needed to rebuild the document. Queries on common fields therefore get the full benefits of a columnar format, such as statistics and file skipping. This enables the resulting queries to read only the columns needed, while the complex fields remain queryable downstream.
+
+This is what is meant by *the file is stored as self-describing*. A very important feature I have used extensively is that I can always rebuild the document from scratch if I discover mistakes or for other reasons have to start over. However, deeply nested documents with fields arranged in arrays or wrapper objects are expensive to discover at write-time. Therefore the engine chooses a best effort path, leaving further downstream discovery to later processes.
 
 ## From engine type to open standard
 
-VARIANT began as a type in Apache Spark and has become a common standard within a few years. I was an early adopter of VARIANT in Databricks, I got started in the Summer of 2025 while it was still in public preview. I saw the potential back then, but struggled with the missing features, this is now fixed. Figure 2 intends to illustrate how each version built on the previous towards Spark 4.3.
+VARIANT began as a type in Apache Spark and has become a common standard within a few years. I was an early adopter of VARIANT in Databricks, I got started in the Summer of 2025 while it was still in public preview. I saw the potential back then, but struggled with the missing features. This is now fixed. Figure 2 intends to illustrate how each version built on the previous towards Spark 4.3.
 
-<img src={img2} alt="From text and rigid schemas to a self-describing, standardised and finally editable type." />
+<Figure src={img2} alt="A timeline of five steps from text to an editable type, showing how each stores a document, reads a field, copes when the source adds a field, and updates a field. Text is parsed in full on every read, keeps new fields, and must be parsed, patched and written again to update. Structs are fast to read, but new fields are dropped or stop the load, and an update means rebuilding the struct; a new type often means rewriting the table. VARIANT, in Spark 4.0 and Delta 4.0, is binary with its own types, goes straight to a path and keeps new fields, but an update means a detour through text or a map. As an open standard, in Iceberg v3 from June 2025 and Parquet from August 2025, common fields get typed columns that other engines can read too, while updates still need the detour. Spark 4.3 makes it editable: insert, set, append, delete and strip nulls, with no type casting." caption="Figure 2: From text and rigid schemas to a self-describing, standardised and finally editable type." />
 
-*From text and rigid schemas to a self-describing, standardised and finally editable type.*
+The data type, primary functions and its binary encoding were released with Apache Spark 4.0. This addition also included support in Delta Lake 4.0. Many other projects followed suit. A little later, in June 2025, Apache Iceberg's version 3 format took its VARIANT encoding directly from Apache Parquet. Finally, the Parquet standard added VARIANT as a logical type in August 2025, together with a specification for shredding. This cemented the importance of VARIANT as core to the Parquet ecosystem. The key takeaway is that a VARIANT column written by one engine can, for the most part, be read by others.
 
-The type, its functions and its binary encoding were contributed to Apache Spark and arrived with Spark 4.0, alongside support in Delta Lake 4.0. Other projects then adopted the same encoding rather than inventing their own. Apache Iceberg’s version 3 table format, ratified in June 2025, takes its VARIANT encoding directly from Apache Parquet. The Parquet standard added VARIANT as a logical type in August 2025, together with a specification for shredding. The key take away is that a VARIANT column written by one engine can, for the most part, be read by others. That is interoperability.
-
-This mainstream adoption matters more than any single feature. A data type that only one engine, proprietary or open, understands is a convenience. But types that the file and table formats themselves define is infrastructure, and these are safe to build on. It also raises a practical question: if the format is shared, and is infrastructure, how complete is it?
+Broad adoption matters more than any single feature. Proprietary data types work well within their source system at the cost of locking you in. True interoperability requires more. VARIANT provides that since it is now part of Parquet and Iceberg, not only Spark. This makes it shared *infrastructure* that is safe to build on and extend. It also raises a practical question: if the format is broadly adopted, and is infrastructure, how complete is it?
 
 ## Does it CRUD?
 
-Despite all that progress, VARIANT up to Spark 4.2 had one glaring missing feature. It could be created, read, inspected and exploded into rows, but not edited. It was missing Update from the fundamental CRUD (Create, Read, Update, Delete) operations. To update a field, users had to convert to text or JSON. Then patch and parse it again, or convert it into a map and convert back to VARIANT. This process was brittle and introduced errors and loss of information, precisely what was intended.
+Despite all that progress, VARIANT up to Spark 4.2 had one glaring missing feature. It could be created, read, inspected and exploded into rows, but not edited. It was missing Update and Delete from the fundamental CRUD (Create, Read, Update, Delete) operations. To update a field, users had to convert to text or JSON, then patch and parse it again, or go through a map and back to VARIANT. This process was brittle and introduced errors and loss of information.
 
-Spark 4.3 closes this gap with four new functions: insert, set, delete and null-cleaning. Each takes a document and returns a new one, without the type switching. The change sounds modest, the consequences are huge. Until now, reshaping a document meant taking it apart then reassembling the pieces afterwards, often with joins or pivots across rows. Now this process can be applied *to* the document *at runtime*, where all its parts still sit together. Nothing has to be grouped across rows to put a record back together.
+Spark 4.3 closes this gap with five new functions: insert, append, set, delete and null-cleaning. Each takes a document and returns a new one, without the type switching. The change sounds modest, the consequences are huge. Previously I had to reshape documents by full disassembly followed by reassembly. This was costly and time consuming often with joins or multiple aggregations. Now this process can be applied *to* the document *at runtime*.
 
-That shift, from “explode, then repair” to “repair, then explode”, is the general operational path followed by this series. Data reaches a common format, VARIANT, as early as possible. It is transformed inside that format, explored to learn what it actually contains, and exploded into rows only when the document is fully known.
+That shift, from “explode, then repair” to “repair, then explode”, is the general operational path followed by this series. The common format, VARIANT, is established as early as possible and updates can be applied directly. The shift allows transformations directly on the object while not casting to string or map first. Further, VARIANT can be exploded into rows once the document is fully known. Fully known means once all the relevant fields have been typed and placed in table-like structures. In short, made available for downstream analytics. This is the extension I have developed and intend to demonstrate in future articles.
 
 ## The road goes ever on and on
 
 The rest of the series will progress as follows:
 
-- **Assembling the VARIANT Workbench** builds the tools to get repeatable, idempotent results and shows how one Spark session, opened and closed the same way in every notebook, lets the same code run locally and on Databricks. It also demonstrates how JSON and XML documents become VARIANT and introduces the helpers the rest of the series relies on.
-- **VARIANT Goes Full CRUD** demonstrates that VARIANT has matured. It creates, reads, updates and deletes fields in a single document, and shows null handling that may catch people out.
-- **VARIANT as Origami** demonstrates how we can extend VARIANT handling in the normal Spark fashion. It combines the editing functions with higher-order functions, turning numbered fields into aligned arrays in-line at process time.
-- **VARIANT Re-rooted to Explode** demonstrates expansion to deconstruct, or multiplex to singleplex conversion. It re-roots each document under its report type, assembles each record inside it and explodes last, removing the need for explode-then-pivot operations.
-- **VARIANT Takes the Stand** checks whether the new functions uphold the previous contract: it compares the new functions with the workarounds they replace, measures what storage shreds before and after reshaping, and records where the functions run today.
+- **[Assembling the VARIANT Workbench](/blog/apache-spark/assembling-the-variant-workbench)** builds a pinned environment and introduces a generalised toolbox that the rest of the examples rely on.
+- **[VARIANT Goes Full CRUD](/blog/apache-spark/variant-goes-full-crud)** demonstrates that VARIANT has matured with the addition of type compatible update and delete functions.
+- **VARIANT as Origami** demonstrates how we can extend VARIANT handling with higher-order functions.
+- **VARIANT Re-rooted to Explode** demonstrates expansion to deconstruct, or multiplex to singleplex conversion. I will bring together update functions, higher order functions and finally table-valued functions. This brings the examples close to what I use in production.
+- **VARIANT Takes the Stand** checks whether the new functions uphold the previous contract. I will compare the new functions to the workarounds, see whether there are notable storage implications and measure how they perform.
 
-All examples are synthetic, built to have the awkward shapes of real payloads but not their volume. The claims concern what the functions make possible: fewer moving parts, and work that stays inside the document. Whether that is faster on a given workload is for each reader to measure, but the last article intends to help you get started. Happy VARIANTing!
+All examples will be synthetic. The intent is to demonstrate some sharp edges and awkward shapes often encountered in real payloads, but not their volume. I will try to limit my claims and assertions to concern what the functions make possible: fewer moving parts and no casting. Whether that is faster on a given workload is for each reader to measure, but the last article intends to help you get started. Happy VARIANTing!
+
+## FAQ
+
+### What is VARIANT?
+
+A semi-structured column type where, potentially, every cell can hold a different kind of value or values. It is possible for one cell to hold a number, another a string, then a document, and a fourth an array. The types, field names and schema are stored with each value. This solves the issue of schema-on-write and allows Spark to parse the source only once.
+
+### What is the difference between a struct and a VARIANT?
+
+In many ways VARIANT is a generalisation of struct. Databricks lists both struct and VARIANT as [complex types](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-datatypes), while [Spark’s own documentation](https://spark.apache.org/docs/latest/sql-ref-datatypes.html) does not list VARIANT currently. That means they can both hold multiple values but differ in the strictness of the schemas. A struct has a shared schema across the column, whereas VARIANT will accept any schema and is self-describing. Another way to think about this is how much you need to know about the schema up front. In short, struct is schema-on-write while VARIANT is a compromise between schema-on-write and schema-on-read.
+
+### When is a plain struct still the better choice?
+
+For documents, I see no reason to use structs. The data type is simply too restrictive. Struct is a complex data type with a fixed schema, so a schema change in a table with a struct column may force a double schema update before I can insert my new data. VARIANT lets me repair the document first and then move the fields into ordinary typed columns, where the analysts need them. And my goal is to unpack documents and complex types into more analyst-friendly data structures. I suppose structs could work if the schema will never change.
+
+### Why not just keep the JSON or XML as text?
+
+The schema of text never changes, it’s always the same since it’s not defined. And it can store a blob of (almost) any size. The downside is that the values must be parsed on every read. Parsing text is expensive and reparsing large amounts of stale data is particularly wasteful.
+
+### Do I still need the original document once it is VARIANT?
+
+Yes. While you do not need the original to keep parsing it, you will need it as a reference for silent inference and data quality issues. The prime examples are the leading zero problem and the possible decimal comma problem. The first error turns an id into a number while the second can turn `125,50` into `12550`, both without an error being raised. These errors are insidious data quality problems that may be difficult to spot. Therefore you still need the original document to conduct data quality tests.
+
+### What does shredding mean?
+
+Shredding is the process of converting documents and other complex data to typed columns. Spark now supports automatic shredding when writing to storage, making downstream reads efficient. Bear in mind that Spark will store ordinary, or common, fields as fully typed. However, rare fields, mixed fields or other fields Spark cannot fit into a typed column are stored as VARIANT. This is a fail-safe mechanism to preserve data.
+
+### What is new in Spark 4.3?
+
+VARIANT is fully editable. There are new functions to insert, append, set and delete values, and to clean out nulls. Until Spark 4.3 editing involved converting to a string, map or JSON and back again, causing a hazardous transformation chain rife with data quality traps.
+
+### Is VARIANT a Databricks thing?
+
+No. It originated with Spark but has now become an open standard in the Parquet ecosystem. This means that engines working with Delta Lake, Apache Iceberg and Apache Parquet can all read each other’s output, for the most part.
 
 ## Sources
 
