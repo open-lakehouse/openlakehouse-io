@@ -135,6 +135,7 @@ full text of every article is mirrored in /llms-full.txt.
 - [Unity Catalog posts](https://openlakehouse.io/blog/category/unity-catalog)
 
 ## Blog posts
+- [VARIANT Goes Full CRUD](https://geiralstad.substack.com/p/variant-goes-full-crud): Editing semi-structured data with Apache Spark 4.3: create, read, update and delete fields in a VARIANT column, and avoid the null that erases a whole document.
 - [Unity Catalog storage — credentials, external locations, and managed storage](https://unitycatalog.io/blogs/unity-catalog-storage/)
 - [Deployment: Ship the model and keep the flywheel turning](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-deployment): How the new model reaches the fleet, how every drive feeds the next training set, and how one governed copy keeps that loop fast and safe.
 - [Reinforcement learning in simulation: Train on fresh attempts without a second copy of the data](https://openlakehouse.io/blog/multimodal-lakehouse/dashcam-to-gpu-reinforcement-learning): How a driving model learns by practicing in a simulator, and how every scored attempt reaches one governed table while the trainer is still reading.
